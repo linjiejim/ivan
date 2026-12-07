@@ -5,6 +5,7 @@
 # environment 的 secrets：DEV_SERVER_HOST / PORT / USERNAME / SSH_KEY（专用 CI 登录 key），以及 DEPLOY_APP_DIR（服务器上的仓库目录）——
 # 它也放 secrets，是为了在公开的运行日志里打码（vars.* 会原样印出来）。端口从服务器上的 .env 读，不进日志。
 # 服务器用只读 deploy key（~/.ssh/deploy_ivan）经 ssh.github.com:443 拉代码，仓库私有或公开都一样。
+# 可选仓库变量 CF_WEB_ANALYTICS（Cloudflare Web Analytics，"域名=token"）：只有部署构建读，不配就不加 beacon。
 name: CI / Deploy
 
 on:
@@ -80,6 +81,8 @@ jobs:
               echo "依赖已重装"
               echo "$NEW_HASH" > .deploy-lock-hash
             fi
+            # Cloudflare Web Analytics（apps/web/vite.config.ts → cfWebAnalytics）；token 本就公开，印进日志无妨
+            export CF_WEB_ANALYTICS='${{ vars.CF_WEB_ANALYTICS }}'
             pnpm --filter @ivan/web build
 
             # PM2 的输出会列出主机上的所有进程，公开仓库的运行日志里不要它

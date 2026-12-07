@@ -46,8 +46,30 @@ function versionFile(): Plugin {
   };
 }
 
+/**
+ * Cloudflare Web Analytics。CF_WEB_ANALYTICS（"域名=token"，多个用逗号连）是只有部署构建才读的仓库变量，
+ * 所以 fork、本地构建和 PR 检查都不带 beacon。token 本来就印在每个页面里，是公开的：用变量，不用 secret。
+ * beacon 只在这个域名及其子域名上加载；格式不对就让构建失败。
+ */
+function cfWebAnalytics(spec = process.env.CF_WEB_ANALYTICS?.trim()): Plugin {
+  const sites: Record<string, string> = {};
+  for (const entry of spec ? spec.split(",") : []) {
+    const [domain = "", token = ""] = entry.trim().split("=");
+    if (!/^[a-z0-9.-]+$/.test(domain) || !/^[0-9a-f]{32}$/.test(token))
+      throw new Error(`CF_WEB_ANALYTICS: bad entry "${entry}"`);
+    sites[domain] = token;
+  }
+  const loader = `(function(m,h){for(var d in m)if(h===d||h.endsWith("."+d)){var s=document.createElement("script");s.defer=true;s.src="https://static.cloudflareinsights.com/beacon.min.js";s.setAttribute("data-cf-beacon",JSON.stringify({token:m[d]}));document.head.appendChild(s);return}})(${JSON.stringify(sites)},location.hostname)`;
+  return {
+    name: "cf-web-analytics",
+    apply: "build",
+    transformIndexHtml: () =>
+      Object.keys(sites).length ? [{ tag: "script", children: loader, injectTo: "head" }] : [],
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), versionFile()],
+  plugins: [react(), tailwindcss(), versionFile(), cfWebAnalytics()],
   define: { __APP_COMMIT__: JSON.stringify(commit) },
   server: {
     port: 5173,

@@ -146,6 +146,7 @@ BACKTEST_PANEL_MB=256
   - `DEV_SERVER_HOST` / `DEV_SERVER_PORT` / `DEV_SERVER_USERNAME` / `DEV_SERVER_SSH_KEY`（用 CI 专用的登录钥匙，不用个人钥匙）；
   - `DEPLOY_APP_DIR`：服务器上的仓库目录。它不算机密，放 secrets 是为了在公开仓库的运行日志里打码（`vars.*` 会原样印出来）。
 - 配一个仓库变量 `DEPLOY_ENVIRONMENT`，值是上面那个 environment 的名字。
+- 可选：仓库变量 `CF_WEB_ANALYTICS`（`域名=token`，多个用逗号隔开）给部署构建加 Cloudflare Web Analytics，只在匹配的域名上加载；自己部署可以填自己的，不配就不加。
 - 服务器拉代码用只读 deploy key（`~/.ssh/deploy_ivan`，公钥加到仓库的 Deploy keys），经 `ssh.github.com:443` 走 SSH，
   仓库私有或公开都一样；不需要的话把那几行换成 `git fetch` 公开地址即可。
 
