@@ -13,7 +13,6 @@ catalog:
   globals: ^17.12.0
   prettier: ^3.9.9
   tsx: ^4.23.15
-  turbo: ^2.11.5
   typescript: ~6.0.3
   typescript-eslint: ^8.70.1
   vitest: ^5.0.2
