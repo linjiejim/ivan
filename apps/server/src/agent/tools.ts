@@ -4,6 +4,7 @@
  */
 import { planForModel, r2, runForModel } from "@ivan/ai";
 import {
+  canonicalJson,
   describeSpec,
   factorsForMarket,
   getFactor,
@@ -14,11 +15,13 @@ import {
 } from "@ivan/core";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
+import { env } from "../env.ts";
 import { worker } from "../lib/worker-client.ts";
 import { analysisTools } from "./analysis.ts";
 import {
   compareRuns,
   enqueueBacktest,
+  normalizeParams,
   enqueueSweep,
   eventFactorCoverage,
   getRun,
@@ -311,6 +314,22 @@ const PatchOp = z.object({
 
 export function buildTools(ctx: AgentContext): ToolSet {
   const { userId } = ctx;
+  // 作用域仅为当前用户这一轮对话。模型重复调用（包括并行调用、失败后原样重试）复用同一任务。
+  const submitted = new Map<string, ReturnType<typeof enqueueBacktest>>();
+  async function once(key: string, submit: () => ReturnType<typeof enqueueBacktest>) {
+    let pending = submitted.get(key);
+    if (!pending) {
+      pending = submit();
+      submitted.set(key, pending);
+    }
+    const result = await pending;
+    await env().persist?.();
+    return result.runId;
+  }
+  async function durable<T>(result: T) {
+    await env().persist?.();
+    return result;
+  }
   return {
     list_factors: tool({
       description: "列出某个市场可用的因子（名字、单位、口径）。只能用这里的因子写策略。",
@@ -402,7 +421,7 @@ export function buildTools(ctx: AgentContext): ToolSet {
         const r = proposeStrategy(userId, { ...input, threadId: ctx.threadId });
         let strategyName: string | null = null;
         if (r.ok) strategyName = r.spec.name;
-        return { ...r, strategyName };
+        return durable({ ...r, strategyName });
       },
       toModelOutput: ({ output }) =>
         json(
@@ -445,12 +464,14 @@ export function buildTools(ctx: AgentContext): ToolSet {
       }),
       execute: async function* (input) {
         const versionId = resolveVersionId(ctx, input.versionId, input.strategyId);
-        const { runId } = await enqueueBacktest(userId, versionId, {
-          ...input,
-          exec: execOverrides(input.exec),
-        });
+        const { start, end, capital, oosMonths } = input;
+        const params = { start, end, capital, oosMonths, exec: execOverrides(input.exec) };
+        const market = getVersion(userId, versionId).version.spec.market;
+        const key = canonicalJson({ versionId, params: normalizeParams(params, market) });
+        const runId = await once(key, () => enqueueBacktest(userId, versionId, params));
         yield { runId, status: "queued" as const };
         const r = await waitRun(userId, runId, 120_000);
+        await env().persist?.();
         yield { runId, status: r.status };
       },
       toModelOutput: ({ output }) => json(runForModel(getRun(userId, output.runId))),
@@ -574,9 +595,17 @@ export function buildTools(ctx: AgentContext): ToolSet {
       }),
       execute: async function* (input) {
         const versionId = resolveVersionId(ctx, input.versionId);
-        const { runId } = await enqueueSweep(userId, versionId, input, input);
+        const market = getVersion(userId, versionId).version.spec.market;
+        const key = canonicalJson({
+          versionId,
+          params: normalizeParams(input, market),
+          path: input.path,
+          values: input.values,
+        });
+        const runId = await once(key, () => enqueueSweep(userId, versionId, input, input));
         yield { runId, status: "queued" as const };
         const r = await waitRun(userId, runId, 600_000);
+        await env().persist?.();
         yield { runId, status: r.status };
       },
       toModelOutput: ({ output }) => {
@@ -724,11 +753,13 @@ export function buildTools(ctx: AgentContext): ToolSet {
         "提议把一个策略版本上线向前跟踪（模拟盘，每个交易日收盘后结算）。只生成待确认卡片，用户确认后才上线。",
       inputSchema: z.object({ versionId: z.string().optional(), capital: z.number().optional() }),
       execute: async (input) =>
-        proposeTracking(userId, {
-          versionId: resolveVersionId(ctx, input.versionId),
-          capital: input.capital,
-          threadId: ctx.threadId,
-        }),
+        durable(
+          proposeTracking(userId, {
+            versionId: resolveVersionId(ctx, input.versionId),
+            capital: input.capital,
+            threadId: ctx.threadId,
+          }),
+        ),
       toModelOutput: ({ output }) =>
         json({
           draftId: output.draftId,
@@ -903,7 +934,9 @@ export function buildTools(ctx: AgentContext): ToolSet {
       execute: async ({ trackingId, reason }) => {
         const id = trackingId ?? ctx.page.trackingId;
         if (!id) throw new Error("没有指定跟踪：先调 get_overview 找到 trackingId");
-        return proposeStopTracking(userId, { trackingId: id, reason, threadId: ctx.threadId });
+        return durable(
+          proposeStopTracking(userId, { trackingId: id, reason, threadId: ctx.threadId }),
+        );
       },
       toModelOutput: ({ output }) =>
         json({

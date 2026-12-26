@@ -4,7 +4,7 @@
 import { type Config, loadConfig } from "@ivan/core/config";
 import { type AppDbHandle, openAppDb } from "@ivan/db";
 
-let handle: { cfg: Config; app: AppDbHandle } | undefined;
+let handle: { cfg: Config; app: AppDbHandle; persist?: () => Promise<void> } | undefined;
 
 export function env() {
   if (!handle) {
@@ -14,7 +14,9 @@ export function env() {
   return handle;
 }
 
-/** 测试用：换成指定路径的库 */
-export function setEnvForTest(cfg: Config, app: AppDbHandle) {
-  handle = { cfg, app };
+/** 容器和测试可注入已打开的连接。容器对话流结束时也要确认落盘。 */
+export function bindServer(cfg: Config, app: AppDbHandle, persist?: () => Promise<void>) {
+  handle = { cfg, app, persist };
 }
+
+export const setEnvForTest = bindServer;

@@ -48,7 +48,7 @@ import {
   strategyVersions,
   unpackJson,
 } from "@ivan/db";
-import { and, asc, desc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { env } from "../env.ts";
 import { AppError, notFound } from "../lib/errors.ts";
 import { applyPatch, isSafePatchPath } from "../lib/jsonpatch.ts";
@@ -245,10 +245,11 @@ export async function enqueueBacktest(
   if (activeJobs(userId) >= MAX_ACTIVE_JOBS) {
     throw new AppError(429, `同时排队的任务最多 ${MAX_ACTIVE_JOBS} 个，等前面的跑完再来`);
   }
-  consume(userId, "backtests");
+
   const runId = newId("r_");
   const jobId = newId("j_");
   db.transaction((tx) => {
+    consume(userId, "backtests");
     tx.insert(runs)
       .values({
         id: runId,
@@ -307,10 +308,11 @@ export async function enqueueSweep(
   if (activeJobs(userId) >= MAX_ACTIVE_JOBS) {
     throw new AppError(429, `同时排队的任务最多 ${MAX_ACTIVE_JOBS} 个，等前面的跑完再来`);
   }
-  consume(userId, "backtests", variants.length);
+
   const runId = newId("r_");
   const jobId = newId("j_");
   db.transaction((tx) => {
+    consume(userId, "backtests", variants.length);
     tx.insert(runs)
       .values({
         id: runId,
@@ -425,7 +427,8 @@ export function getRun(userId: string, runId: string) {
     .where(
       and(
         eq(jobs.kind, r.kind === "sweep" ? "sweep" : "backtest"),
-        like(jobs.payload, `%${runId}%`),
+        eq(jobs.userId, userId),
+        sql`json_extract(${jobs.payload}, '$.runId') = ${runId}`,
       ),
     )
     .orderBy(desc(jobs.createdAt))
@@ -525,10 +528,11 @@ export function verifyRun(userId: string, runId: string): { status: "queued"; jo
   if (activeJobs(userId, "verify") > 0) throw new AppError(409, "上一次复核还没结束");
   // 复核与完整重跑都写这次回测的 verify：重跑还没比完时复核会把结果盖掉
   if (reproInFlight(runId)) throw new AppError(409, "这次回测的完整重跑还没结束，等它比完再复核");
-  consume(userId, "analyses");
+
   const { db } = env().app;
   const jobId = newId("j_");
   db.transaction((tx) => {
+    consume(userId, "analyses");
     tx.insert(jobs).values({ id: jobId, kind: "verify", userId, payload: { runId } }).run();
     tx.update(runs)
       .set({ verify: { status: "queued", kind: "input", requestedAt: Date.now() } })
@@ -572,6 +576,12 @@ export async function reproduceRun(
   if (orig.kind !== "backtest" && orig.kind !== "sweep_child")
     throw new AppError(400, "只能重跑一次回测或扫描里的子回测");
   if (orig.status !== "done") throw new AppError(409, "这次回测还没跑完");
+  // 与新回测同一道检查：用到的事件因子还在补算等情况先拒绝，不扣额度
+  const op = orig.params as { start: string; specOverride?: StrategySpec };
+  await checkDataReady(
+    [op.specOverride ?? getVersion(userId, orig.versionId).version.spec],
+    op.start,
+  );
   // 看任务表而不是 verify 列：任务异常结束时 verify 可能停在「复核中」，不能因此永远不让重跑
   const verifying = env()
     .app.db.select({ id: jobs.id })
@@ -589,17 +599,12 @@ export async function reproduceRun(
   if (activeJobs(userId) >= MAX_ACTIVE_JOBS) {
     throw new AppError(429, `同时排队的任务最多 ${MAX_ACTIVE_JOBS} 个，等前面的跑完再来`);
   }
-  // 与新回测同一道检查：用到的事件因子还在补算等情况先拒绝，不扣额度
-  const op = orig.params as { start: string; specOverride?: StrategySpec };
-  await checkDataReady(
-    [op.specOverride ?? getVersion(userId, orig.versionId).version.spec],
-    op.start,
-  );
-  consume(userId, "backtests");
+
   const { db } = env().app;
   const newRunId = newId("r_");
   const jobId = newId("j_");
   db.transaction((tx) => {
+    consume(userId, "backtests");
     tx.insert(runs)
       .values({
         id: newRunId,

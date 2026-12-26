@@ -100,6 +100,7 @@ export async function submitTrialRequest(input: TrialInput, ip: string): Promise
   app.db.insert(trialRequests).values({ id, email, name, message, createdAt: now }).run();
 
   if (!cfg.trial.notifyTo || !mailConfigured()) return;
+  await env().persist?.();
   try {
     await sendMail({
       to: cfg.trial.notifyTo,
@@ -161,12 +162,16 @@ function claim(id: string, status: "invited" | "dismissed"): void {
 
 export async function inviteTrialRequest(id: string, adminId: string): Promise<TrialInviteResult> {
   const { cfg, app } = env();
-  claim(id, "invited");
-  const row = app.db.select().from(trialRequests).where(eq(trialRequests.id, id)).get()!;
-  const code = createInvite(adminId, `试用申请：${row.email}`, TRIAL_INVITE_DAYS);
-  app.db.update(trialRequests).set({ inviteCode: code }).where(eq(trialRequests.id, id)).run();
+  const { code, row } = app.sqlite.transaction(() => {
+    claim(id, "invited");
+    const row = app.db.select().from(trialRequests).where(eq(trialRequests.id, id)).get()!;
+    const code = createInvite(adminId, `试用申请：${row.email}`, TRIAL_INVITE_DAYS);
+    app.db.update(trialRequests).set({ inviteCode: code }).where(eq(trialRequests.id, id)).run();
+    return { code, row };
+  })();
   const link = `${cfg.publicUrl}/register?invite=${code}`;
   if (!mailConfigured()) return { code, link, emailed: false, emailError: "没有配置发信" };
+  await env().persist?.();
   try {
     await sendMail({
       to: row.email,

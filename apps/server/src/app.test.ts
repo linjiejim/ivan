@@ -117,6 +117,14 @@ describe("账号与邀请码（验收 8）", () => {
     expect((await call("/api/admin/users", { cookie: ok.cookie })).status).toBe(403);
   });
 
+  it("同时使用同一邀请码只能注册一次", async () => {
+    const inv = await call("/api/admin/invites", { body: {}, cookie: admin });
+    const results = await Promise.all(
+      ["race1", "race2"].map((name) => signUp(name + "@test.local", String(inv.json.code))),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+  });
+
   it("超出每日额度返回 429 和中文提示", async () => {
     await call(`/api/admin/users/${adminId}/quota`, {
       body: { chatMessages: 0, backtests: 0 },
@@ -692,6 +700,49 @@ describe("运行合约（D55、D57、D59）", () => {
       slippageBps: 20,
       participation: null,
     });
+    clearJobs();
+  });
+
+  it("同一轮对话并行调用三次相同回测只排一个任务，失败后不重复扣额度", async () => {
+    clearJobs();
+    const { versionId } = await presetVersion();
+    const tools = buildTools({ userId: adminId, threadId: "th_retry", page: {} });
+    const call = async () => {
+      const gen = tools.run_backtest!.execute!({ versionId }, {
+        toolCallId: "t",
+        messages: [],
+      } as never) as AsyncGenerator<{ runId: string }>;
+      const first = await gen.next();
+      await gen.return(undefined as never);
+      return first.value.runId;
+    };
+    const before = count("jobs");
+    const ids = await Promise.all([call(), call(), call()]);
+    expect(new Set(ids).size).toBe(1);
+    handle.sqlite.prepare("UPDATE runs SET status='failed' WHERE id=?").run(ids[0]);
+    expect(await call()).toBe(ids[0]);
+    expect(count("jobs")).toBe(before + 1);
+    clearJobs();
+  });
+
+  it("同一轮扫描忽略展示标签，参数组合分别排队", async () => {
+    clearJobs();
+    const { versionId } = await presetVersion();
+    const tools = buildTools({ userId: adminId, threadId: "th_sweep", page: {} });
+    const call = async (label: string, last: number) => {
+      const gen = tools.run_sensitivity!.execute!(
+        { versionId, path: "/rank/top", values: [10, last], label },
+        { toolCallId: "s", messages: [] } as never,
+      ) as AsyncGenerator<{ runId: string }>;
+      const first = await gen.next();
+      await gen.return(undefined as never);
+      return first.value.runId;
+    };
+    const before = count("jobs");
+    const [a, b, c] = await Promise.all([call("股数", 20), call("数量", 20), call("股数", 30)]);
+    expect(a).toBe(b);
+    expect(a).not.toBe(c);
+    expect(count("jobs")).toBe(before + 2);
     clearJobs();
   });
 

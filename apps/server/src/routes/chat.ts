@@ -219,7 +219,7 @@ export function registerChat(app: Hono<AppEnv>): void {
         }
         writer.write({ type: "finish", ...(finishReason ? { finishReason } : {}) });
       },
-      onEnd: ({ messages: finalMessages }) => {
+      onEnd: async ({ messages: finalMessages }) => {
         const known = new Set(all.map((m) => m.id));
         for (const m of finalMessages) {
           if (known.has(m.id)) continue;
@@ -239,6 +239,7 @@ export function registerChat(app: Hono<AppEnv>): void {
             .run();
         }
         db.update(threads).set({ updatedAt: Date.now() }).where(eq(threads.id, tid)).run();
+        await env().persist?.();
       },
     });
     return createUIMessageStreamResponse({ stream, headers: { "x-thread-id": tid } });
