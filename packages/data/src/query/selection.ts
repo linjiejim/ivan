@@ -301,24 +301,35 @@ export async function runRegimeSelection(
   return { selections, weak };
 }
 
-/** 各决策日的排名与得分（只取前 limit 名，按得分从高到低、同分按代码）。 */
+/**
+ * 选股一次最多查多少个决策日（D113）。因子表的物理顺序不按日期也不按代码，每批都要整表扫一遍：
+ * 切得太碎会慢几倍（24 天一批时选股从 1.1 秒涨到 5.4 秒），不切则 128MB 的预算可能放不下长区间的周度策略。
+ */
+export const SELECTION_BATCH_DATES = 150;
+
+/** 各决策日的排名与得分（只取前 limit 名，按得分从高到低、同分按代码）。batchDates 只给测试用。 */
 export async function runSelectionScored(
   wh: Warehouse,
   spec: StrategySpec,
   dates: readonly DateStr[],
   limit: number,
   sctxIn?: SelectionContext,
+  batchDates = SELECTION_BATCH_DATES,
 ): Promise<Map<DateStr, Array<{ code: string; score: number }>>> {
   const out = new Map<DateStr, Array<{ code: string; score: number }>>();
   if (!dates.length) return out;
   const sctx = sctxIn ?? (await selectionContext(wh, spec));
-  const rows = await wh.all<{ date: string; code: string; score: number }>(
-    compileSelection(spec, dates, limit, sctx),
-  );
-  for (const r of rows) {
-    let l = out.get(r.date);
-    if (!l) out.set(r.date, (l = []));
-    l.push({ code: r.code, score: Number(r.score) });
+  // 分位、行业上限和排名都按决策日分区，所以按日期切批不影响结果
+  const days = [...new Set(dates)].sort();
+  for (let i = 0; i < days.length; i += batchDates) {
+    const rows = await wh.all<{ date: string; code: string; score: number }>(
+      compileSelection(spec, days.slice(i, i + batchDates), limit, sctx),
+    );
+    for (const r of rows) {
+      let l = out.get(r.date);
+      if (!l) out.set(r.date, (l = []));
+      l.push({ code: r.code, score: Number(r.score) });
+    }
   }
   return out;
 }

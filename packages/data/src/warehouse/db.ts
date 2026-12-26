@@ -46,6 +46,14 @@ function normalize(v: unknown): unknown {
 }
 
 export class Warehouse {
+  /** 一次只组装一份回测输入（D113）。不和 writeChain 共用：组装时别的读写照常进行 */
+  private inputChain: Promise<void> = Promise.resolve();
+  assemble<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.inputChain.then(fn);
+    this.inputChain = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
   private writeChain: Promise<unknown> = Promise.resolve();
   private columnTypes = new Map<string, Array<{ name: string; type: string }>>();
   /** streamColumns 正在用的连接（退出时一起打断） */
@@ -92,6 +100,10 @@ export class Warehouse {
       memory_limit: memoryLimit,
       threads: String(opts.threads ?? 2),
       preserve_insertion_order: "false",
+      // DuckDB 的分配器（Linux 上是 jemalloc）默认攒着用过的内存不还，连着跑几次大回测时 RSS 会比上限多出几百 MB（D113）
+      allocator_background_threads: "true",
+      allocator_flush_threshold: "16MB",
+      allocator_bulk_deallocation_flush_threshold: "32MB",
     };
     if (opts.readOnly) options.access_mode = "READ_ONLY";
     const instance = await DuckDBInstance.create(path, options);

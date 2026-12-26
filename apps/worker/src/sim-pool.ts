@@ -166,6 +166,9 @@ export async function runSimulation(
   if (!slot) return runSimTasks(input, opts);
   const id = ++seq;
   const thread = slot.thread;
+  const buffers = transferables(input);
+  // 大面板转交后归线程所有，要等线程自己回收。连着跑几次回测时等不到空闲回收，内存会叠上去，所以用完就换线程（D113）
+  const large = buffers.reduce((n, b) => n + b.byteLength, 0) >= 64 * 2 ** 20;
   slot.used = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const listeners: Array<[string, Listener]> = [];
@@ -212,11 +215,12 @@ export async function runSimulation(
       timer = setTimeout(() => {
         fail(`回测线程 ${timeoutText(timeoutMs)}没有返回结果，已重启线程`);
       }, timeoutMs);
-      thread.postMessage({ id, input, tasks: opts.tasks, seed: opts.seed }, transferables(input));
+      thread.postMessage({ id, input, tasks: opts.tasks, seed: opts.seed }, buffers);
     });
   } finally {
     if (timer) clearTimeout(timer);
     for (const [ev, fn] of listeners) thread.off(ev, fn);
+    if (large && !stopping && slot.thread === thread) respawn(slot);
     slot.busy = false;
     waiting.shift()?.();
   }
