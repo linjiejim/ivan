@@ -75,12 +75,12 @@ worker 一个进程里放着 DuckDB、主线程、回测线程和回测用的价
 | 部分     | 上限                                             | 说明                                                                                                       |
 | -------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | DuckDB   | `DUCKDB_MEMORY_LIMIT`                            | 查询、缓存都在里面，超了报 Out of Memory（这次查询失败，不影响进程）；打开库（含重放 WAL）时就生效         |
-| 价格面板 | `BACKTEST_PANEL_MB`                              | 一次回测入选过的股票 × 交易日的 TypedArray，转交给回测线程、不受线程堆上限约束；超了这次回测报「行情太多」 |
+| 价格面板 | `BACKTEST_POOL_SIZE × BACKTEST_PANEL_MB`         | 一次回测入选过的股票 × 交易日的 TypedArray，转交给回测线程、不受线程堆上限约束；超了这次回测报「行情太多」 |
 | 回测线程 | `BACKTEST_POOL_SIZE × BACKTEST_THREAD_MEMORY_MB` | 线程堆里只有结果对象；超了线程被终止、这次回测报错，线程自动重建                                           |
 | 其余     | 约 150 MB                                        | 主线程、DuckDB 自身开销                                                                                    |
 
 ```
-DUCKDB_MEMORY_LIMIT + BACKTEST_PANEL_MB + BACKTEST_POOL_SIZE × BACKTEST_THREAD_MEMORY_MB + 约 150 MB
+DUCKDB_MEMORY_LIMIT + BACKTEST_POOL_SIZE × (BACKTEST_PANEL_MB + BACKTEST_THREAD_MEMORY_MB) + 约 150 MB
   ≤ max_memory_restart（ecosystem.config.cjs 里是 900M）− 50 MB
 ```
 
@@ -105,6 +105,8 @@ BACKTEST_PANEL_MB=256
 一次全 A 股主板 9 年月度换仓的回测峰值 RSS 约 810 MB，`DUCKDB_MEMORY_LIMIT=384MB` 时约 940 MB；
 跑完空闲 30 秒后 worker 把 DuckDB 的缓存和回测线程还回去，回到约 290 MB（D110）。
 
+- **连着跑大回测**：输入按批组装，大回测在模拟开始前就把 DuckDB 的缓存还回去；`ecosystem.config.cjs` 给 worker 配的 `MALLOC_*`
+  让释放掉的面板直接还给系统（D113）。用 systemd 等别的方式启动时，把这三个环境变量一起带上。
 - **空闲回收**：两条道都空下来 30 秒后，worker 做一次 CHECKPOINT、临时调低 DuckDB 内存上限逐出缓存、换掉跑过任务的回测线程。
   所以夜间更新之后 worker 不会一直占着接近上限的内存。
 - **回测与结算、更新不同时跑**：夜间更新、抽检、事件因子补算、单独排的结算在排队或在跑时，回测排队（界面显示「行情正在更新，回测会在更新完成后开始」），

@@ -126,7 +126,18 @@ export function createApp(auth: Auth, extraRoutes?: (app: Hono<AppEnv>) => void)
     return c.json({ error: "服务器内部错误" }, 500);
   });
 
-  app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+  // 邀请码检查、密码哈希、建用户和核销之间有 await。单实例内串行注册，防止重复用码或抢首个管理员。
+  let signup = Promise.resolve();
+  app.on(["GET", "POST"], "/api/auth/*", (c) => {
+    if (c.req.method !== "POST" || !c.req.path.startsWith("/api/auth/sign-up/"))
+      return auth.handler(c.req.raw);
+    const response = signup.then(() => auth.handler(c.req.raw));
+    signup = response.then(
+      () => undefined,
+      () => undefined,
+    );
+    return response;
+  });
 
   // 除鉴权、健康检查与试用申请（D109）外，/api/* 都要登录
   app.use("/api/*", async (c, next) => {
@@ -298,7 +309,7 @@ export function createApp(auth: Auth, extraRoutes?: (app: Hono<AppEnv>) => void)
           .select({ status: jobs.status, progress: jobs.progress, note: jobs.note })
           .from(jobs)
           .where(
-            sql`${jobs.kind} IN ('backtest', 'sweep') AND ${jobs.payload} LIKE ${`%${runId}%`}`,
+            sql`${jobs.userId} = ${u.id} AND ${jobs.kind} IN ('backtest', 'sweep') AND json_extract(${jobs.payload}, '$.runId') = ${runId}`,
           )
           .orderBy(desc(jobs.createdAt))
           .get();
@@ -646,6 +657,12 @@ export function createApp(auth: Auth, extraRoutes?: (app: Hono<AppEnv>) => void)
   app.post("/api/admin/etl", async (c) => {
     admin(c);
     const b = await body<{ kind: "etl" | "settle" | "brief"; market?: Market }>(c);
+    if (
+      !isPlainObject(b) ||
+      !["etl", "settle", "brief", "check"].includes(b.kind) ||
+      (b.market !== undefined && !["A", "HK"].includes(b.market))
+    )
+      throw new AppError(400, "任务类型或市场无效");
     const id = newId("j_");
     env()
       .app.db.insert(jobs)

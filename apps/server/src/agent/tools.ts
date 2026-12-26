@@ -4,6 +4,7 @@
  */
 import { planForModel, r2, runForModel } from "@ivan/ai";
 import {
+  canonicalJson,
   describeSpec,
   factorsForMarket,
   getFactor,
@@ -23,6 +24,7 @@ import {
   eventFactorCoverage,
   getRun,
   listRuns,
+  normalizeParams,
   queryRun,
   type RunQuery,
 } from "../services/runs.ts";
@@ -311,6 +313,18 @@ const PatchOp = z.object({
 
 export function buildTools(ctx: AgentContext): ToolSet {
   const { userId } = ctx;
+  // 作用域仅为当前用户这一轮对话。模型重复调用（包括并行调用、失败后原样重试）复用同一任务。
+  const submitted = new Map<string, ReturnType<typeof enqueueBacktest>>();
+  async function once(key: string, submit: () => ReturnType<typeof enqueueBacktest>) {
+    let pending = submitted.get(key);
+    if (!pending) {
+      pending = submit();
+      submitted.set(key, pending);
+      // 没提交成（排队满了、行情在更新）不算数：同一轮里等一等可以再提交
+      pending.catch(() => submitted.delete(key));
+    }
+    return (await pending).runId;
+  }
   return {
     list_factors: tool({
       description: "列出某个市场可用的因子（名字、单位、口径）。只能用这里的因子写策略。",
@@ -445,10 +459,11 @@ export function buildTools(ctx: AgentContext): ToolSet {
       }),
       execute: async function* (input) {
         const versionId = resolveVersionId(ctx, input.versionId, input.strategyId);
-        const { runId } = await enqueueBacktest(userId, versionId, {
-          ...input,
-          exec: execOverrides(input.exec),
-        });
+        const { start, end, capital, oosMonths } = input;
+        const params = { start, end, capital, oosMonths, exec: execOverrides(input.exec) };
+        const market = getVersion(userId, versionId).version.spec.market;
+        const key = canonicalJson({ versionId, params: normalizeParams(params, market) });
+        const runId = await once(key, () => enqueueBacktest(userId, versionId, params));
         yield { runId, status: "queued" as const };
         const r = await waitRun(userId, runId, 120_000);
         yield { runId, status: r.status };
@@ -574,7 +589,14 @@ export function buildTools(ctx: AgentContext): ToolSet {
       }),
       execute: async function* (input) {
         const versionId = resolveVersionId(ctx, input.versionId);
-        const { runId } = await enqueueSweep(userId, versionId, input, input);
+        const market = getVersion(userId, versionId).version.spec.market;
+        const key = canonicalJson({
+          versionId,
+          params: normalizeParams(input, market),
+          path: input.path,
+          values: input.values,
+        });
+        const runId = await once(key, () => enqueueSweep(userId, versionId, input, input));
         yield { runId, status: "queued" as const };
         const r = await waitRun(userId, runId, 600_000);
         yield { runId, status: r.status };

@@ -19,6 +19,13 @@ module.exports = {
       ...common,
       name: "ivan-worker",
       script: "apps/worker/src/main.ts",
+      env: {
+        ...common.env,
+        // glibc 默认把释放掉的价格面板留在进程里；调成大块直接还给系统，连着跑几次大回测内存不会越叠越高（D113）
+        MALLOC_MMAP_THRESHOLD_: "65536",
+        MALLOC_TRIM_THRESHOLD_: "131072",
+        MALLOC_ARENA_MAX: "2",
+      },
       error_file: "logs/worker.error.log",
       out_file: "logs/worker.out.log",
       // pm2 每 30 秒才量一次：这条线只兜慢慢涨上去的内存，尖峰靠 DuckDB、价格面板、回测线程各自的上限（DEPLOY.md「worker 内存预算」）

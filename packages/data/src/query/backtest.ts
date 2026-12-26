@@ -175,7 +175,16 @@ export interface BuildOptions {
    * 不给 = 不限（结算、选股解释等窗口短的调用）。
    */
   maxPanelBytes?: number;
+  /** 价格面板每批多少格，缺省 PANEL_BATCH_CELLS；只给测试用 */
+  batchCells?: number;
 }
+
+/**
+ * 价格面板一次查询最多多少格（股票数 × 交易日，D113）。逐块流式读只限制送到 JS 的行数，连接和排序在吐出第一块之前
+ * 就要把整批装进 DuckDB 的内存上限，所以按股票分批。每批都要扫一遍日线和因子，批次太小会慢（9.6 万格一批慢一倍多）；
+ * 80 万格在 128MB 的预算下跑得完 509 万格的面板。
+ */
+export const PANEL_BATCH_CELLS = 800_000;
 
 /** 价格面板超过上限（D110）：给用户看的原因，回测按失败收尾 */
 export function panelTooLargeText(codes: number, days: number, limitMb: number): string {
@@ -282,6 +291,16 @@ export async function buildSimInput(
   paramsIn: BacktestParams,
   opts: BuildOptions = {},
 ): Promise<BuiltInput> {
+  // 同一个行情仓一次只组装一份输入：几份同时组装会抢同一份 DuckDB 内存上限，一起报 Out of Memory（D113）
+  return wh.assemble(() => assembleInput(wh, spec, paramsIn, opts));
+}
+
+async function assembleInput(
+  wh: Warehouse,
+  spec: StrategySpec,
+  paramsIn: BacktestParams,
+  opts: BuildOptions,
+): Promise<BuiltInput> {
   const t0 = Date.now();
   const market = spec.market;
   // 只读到最新的已提交版本（D60）：之后写进来的日线、因子（夜间更新写到一半或失败）都不读
@@ -361,40 +380,47 @@ export async function buildSimInput(
     };
     // 因子表先按同样的股票与区间筛好再连接：不筛时连接要把整张因子表（上千万行）装进 DuckDB 的内存上限，
     // 384MB 下就会报 Out of Memory（2026-11-03 两次回测失败）。筛的条件和日线一样，连接结果不变
-    const inCodes = sqlCodeList(codeList);
-    priceRows = await wh.streamColumns(
-      `SELECT b.code, b.date::VARCHAR AS d, b.open, b.high, b.low, b.close, b.adj,
-              coalesce(f.flag_st, false) AS st${liquidity ? ", f.turnover_20d AS t20, f.volatility_60d AS v60" : ""}
-       FROM bars_daily b
-       LEFT JOIN (
-         SELECT code, date, flag_st${liquidity ? ", turnover_20d, volatility_60d" : ""} FROM factors_daily
-         WHERE code IN (${inCodes}) AND date >= $a::DATE AND date <= $b::DATE
-       ) f ON f.code = b.code AND f.date = b.date
-       WHERE b.code IN (${inCodes})
-         AND b.date >= $a::DATE AND b.date <= $b::DATE
-       ORDER BY b.code, b.date`,
-      // 补出来的「下一个交易日」只是计划日期，不读那天的行情（可能是还没提交的数据）
-      { a: calendar[0]!, b: lastDay < calendar.at(-1)! ? lastDay : calendar.at(-1)! },
-      (cols, n) => {
-        for (let k = 0; k < n; k++) {
-          const code = cols.code![k] as string;
-          if (group.length && group[0]!.code !== code) flush();
-          group.push({
-            code,
-            d: cols.d![k] as string,
-            open: cols.open![k] as number,
-            high: cols.high![k] as number,
-            low: cols.low![k] as number,
-            close: cols.close![k] as number,
-            adj: cols.adj![k] as number,
-            st: !!cols.st![k],
-            t20: liquidity ? (cols.t20![k] as number | null) : null,
-            v60: liquidity ? (cols.v60![k] as number | null) : null,
-          });
-        }
-      },
-    );
-    flush();
+    // 按代码排好再分批，一只股票的序列不会被切开，整体顺序和一次查完一样
+    codeList.sort();
+    const batchSize = Math.max(1, Math.floor((opts.batchCells ?? PANEL_BATCH_CELLS) / calendar.length));
+    for (let offset = 0; offset < codeList.length; offset += batchSize) {
+      const batch = codeList.slice(offset, offset + batchSize);
+      const inCodes = sqlCodeList(batch);
+      const bounds = `BETWEEN ${sqlCodeList([batch[0]!])} AND ${sqlCodeList([batch.at(-1)!])}`;
+      priceRows += await wh.streamColumns(
+        `SELECT b.code, b.date::VARCHAR AS d, b.open, b.high, b.low, b.close, b.adj,
+                coalesce(f.flag_st, false) AS st${liquidity ? ", f.turnover_20d AS t20, f.volatility_60d AS v60" : ""}
+         FROM bars_daily b
+         LEFT JOIN (
+           SELECT code, date, flag_st${liquidity ? ", turnover_20d, volatility_60d" : ""} FROM factors_daily
+           WHERE code ${bounds} AND code IN (${inCodes}) AND date >= $a::DATE AND date <= $b::DATE
+         ) f ON f.code = b.code AND f.date = b.date
+         WHERE b.code ${bounds} AND b.code IN (${inCodes})
+           AND b.date >= $a::DATE AND b.date <= $b::DATE
+         ORDER BY b.code, b.date`,
+        // 补出来的「下一个交易日」只是计划日期，不读那天的行情（可能是还没提交的数据）
+        { a: calendar[0]!, b: lastDay < calendar.at(-1)! ? lastDay : calendar.at(-1)! },
+        (cols, n) => {
+          for (let k = 0; k < n; k++) {
+            const code = cols.code![k] as string;
+            if (group.length && group[0]!.code !== code) flush();
+            group.push({
+              code,
+              d: cols.d![k] as string,
+              open: cols.open![k] as number,
+              high: cols.high![k] as number,
+              low: cols.low![k] as number,
+              close: cols.close![k] as number,
+              adj: cols.adj![k] as number,
+              st: !!cols.st![k],
+              t20: liquidity ? (cols.t20![k] as number | null) : null,
+              v60: liquidity ? (cols.v60![k] as number | null) : null,
+            });
+          }
+        },
+      );
+      flush();
+    }
     const secs = await wh.all<{
       code: string;
       name: string;

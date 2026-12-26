@@ -319,6 +319,15 @@ describe("终点晚于数据截至日（默认就是今天）", () => {
 });
 
 describe("worker 重启", () => {
+  it("队列里有不带 runId 的任务（更新、简报）时，中断的回测照样标成失败", () => {
+    const { runId } = seedRun(t.env.app);
+    t.env.app.sqlite.exec(
+      "INSERT INTO jobs(id,kind,payload,status,progress,created_at) VALUES ('j_brief','brief','{}','queued',0,0)",
+    );
+    recoverStale();
+    expect(runOf(runId)).toMatchObject({ status: "failed", error: "worker 重启" });
+  });
+
   it("卡在排队中 / 复核中的复核标成失败；还在队列里的不动", async () => {
     const a = seedRun(t.env.app).runId;
     const b = seedRun(t.env.app).runId;

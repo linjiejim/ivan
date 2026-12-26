@@ -20,8 +20,7 @@
     "ai": "catalog:",
     "croner": "catalog:",
     "hono": "catalog:",
-    "drizzle-orm": "catalog:",
-    "better-sqlite3": "catalog:"
+    "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

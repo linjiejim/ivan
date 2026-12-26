@@ -103,7 +103,8 @@ export function recoverStale(): number {
   sqlite
     .prepare(
       `UPDATE runs SET status = 'failed', error = 'worker 重启' WHERE status IN ('running', 'queued')
-      AND id NOT IN (SELECT json_extract(payload, '$.runId') FROM jobs WHERE status = 'queued')`,
+      AND id NOT IN (SELECT json_extract(payload, '$.runId') FROM jobs WHERE status = 'queued'
+        AND json_extract(payload, '$.runId') IS NOT NULL)`,
     )
     .run();
   // 没跑完的复核：原运行上的 verify 状态也要收尾，否则回测页会一直显示「复核中」
@@ -111,7 +112,8 @@ export function recoverStale(): number {
     .prepare(
       `UPDATE runs SET verify = json_set(verify, '$.status', 'failed', '$.error', 'worker 重启')
        WHERE json_extract(verify, '$.status') IN ('queued', 'running')
-      AND id NOT IN (SELECT json_extract(payload, '$.runId') FROM jobs WHERE status = 'queued' AND kind = 'verify')`,
+      AND id NOT IN (SELECT json_extract(payload, '$.runId') FROM jobs WHERE status = 'queued' AND kind = 'verify'
+        AND json_extract(payload, '$.runId') IS NOT NULL)`,
     )
     .run();
   return r.changes;

@@ -45,6 +45,9 @@ import { validationSeed } from "../sim-tasks.ts";
 
 type RunRow = typeof runs.$inferSelect;
 
+/** 价格面板多少行算大回测（每行约 49 字节，约 50 MB） */
+const LARGE_PANEL_ROWS = 1_000_000;
+
 /** runs.params 里存的东西：回测参数 + 试错次数 + 扫描子回测的策略内容 + 重跑指向的原运行 */
 export type StoredRunParams = BacktestParams & {
   priorVersions?: number;
@@ -188,6 +191,8 @@ async function execute(
   // 可信度只对指标第 2 版做（旧口径要和当初逐字节一致）；种子来自输入指纹，不来自每晚都涨的数据版本号
   const seed = exec.metrics === 2 ? validationSeed(hashes.inputHash) : null;
   ctx.progress(base + 0.5 * weight, `模拟 ${built.stats.codes} 只股票`);
+  // 输入已经在 JS 里了，模拟时用不到行情仓：大回测先把 DuckDB 的缓存还回去，不和价格面板叠在一起（D113）
+  if (built.stats.priceRows >= LARGE_PANEL_ROWS) await env().wh.trimMemory();
   const { result, validation } = await runSimulation(
     built.input,
     seed === null ? {} : { tasks: ["validation"], seed },
