@@ -108,7 +108,9 @@ export function useAnchoredLayer(
     left = Math.max(8, Math.min(left, vw - w - 8));
     const next: CSSProperties = { position: "fixed", left, width: w, zIndex: "var(--z-popover)" };
     const below = vh - r.bottom;
-    if (below < 240 && r.top > below) next.bottom = vh - r.top + 6;
+    const above = below < 240 && r.top > below;
+    next.maxHeight = Math.max(0, (above ? r.top : below) - 6 - 8);
+    if (above) next.bottom = vh - r.top + 6;
     else next.top = r.bottom + 6;
     setStyle(next);
   }, [open, anchor, width, align]);
@@ -119,14 +121,19 @@ export function useAnchoredLayer(
 export function useDismiss(
   open: boolean,
   close: () => void,
-  refs: Array<RefObject<HTMLElement | null>>,
+  trigger: RefObject<HTMLElement | null>,
+  panel: RefObject<HTMLElement | null>,
 ): void {
   useEffect(() => {
     if (!open) return;
     const inside = (t: EventTarget | null) =>
-      refs.some((r) => r.current && t instanceof Node && r.current.contains(t));
+      t instanceof Node && (trigger.current?.contains(t) || panel.current?.contains(t));
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // 先收浮层，外层弹窗留给下一次 Esc。仅在焦点仍在菜单内时归还。
+      e.preventDefault();
+      if (panel.current?.contains(document.activeElement)) trigger.current?.focus();
+      close();
     };
     const onDown = (e: MouseEvent) => {
       if (!inside(e.target)) close();
@@ -134,17 +141,17 @@ export function useDismiss(
     const onScroll = (e: Event) => {
       if (!inside(e.target)) close();
     };
-    window.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
     document.addEventListener("mousedown", onDown);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", close);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onDown);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", close);
     };
-  }, [open, close, refs]);
+  }, [open, close, trigger, panel]);
 }
 
 // ── 浮层 ─────────────────────────────────────────────
@@ -176,9 +183,8 @@ export function Popover({
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const layer = useRef<HTMLDivElement>(null);
-  const [refs] = useState(() => [btn, layer]);
   const [close] = useState(() => () => setOpen(false));
-  useDismiss(open, close, refs);
+  useDismiss(open, close, btn, layer);
   const style = useAnchoredLayer(open, btn, width, align);
   return (
     <>
@@ -192,7 +198,7 @@ export function Popover({
             aria-label={label}
             style={style}
             className={cx(
-              "animate-pop rounded-xl border border-line bg-surface p-1.5 shadow-pop",
+              "animate-pop overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-1.5 wrap-anywhere shadow-pop",
               className,
             )}
           >
@@ -274,7 +280,6 @@ export function Info({
   const timer = useRef<number | undefined>(undefined);
   // 点开的（而不是指上去的）：鼠标移开、失焦都不收
   const pinned = useRef(false);
-  const [refs] = useState(() => [btn, layer]);
   const style = useAnchoredLayer(open, btn, width);
   const [close] = useState(() => () => {
     window.clearTimeout(timer.current);
@@ -282,7 +287,7 @@ export function Info({
     setOpen(false);
   });
   const tipId = useId();
-  useDismiss(open, close, refs);
+  useDismiss(open, close, btn, layer);
   const show = () => {
     window.clearTimeout(timer.current);
     setOpen(true);
@@ -344,7 +349,7 @@ export function Info({
             style={style}
             onPointerEnter={(e) => hover(e, true)}
             onPointerLeave={(e) => hover(e, false)}
-            className="animate-pop rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs leading-5 text-ink-2 shadow-pop"
+            className="animate-pop overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs leading-5 wrap-anywhere text-ink-2 shadow-pop"
           >
             {children}
           </div>,
@@ -1425,7 +1430,7 @@ export function Modal({
   const titleId = useId();
   // 调用方常传内联的 onClose：用 effect event 读最新的，焦点只在开 / 关时移动，不会在输入时被抢走
   const onEscape = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key === "Escape") onClose();
+    if (e.key === "Escape" && !e.defaultPrevented) onClose();
   });
   useEffect(() => {
     if (!open) return;
