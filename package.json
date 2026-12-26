@@ -19,6 +19,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "ivan": "tsx apps/worker/src/cli.ts",
+    "init-env": "node scripts/init-env.mjs",
     "start": "node scripts/start.mjs",
     "admin": "tsx apps/server/src/cli.ts"
   },
