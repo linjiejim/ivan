@@ -161,10 +161,13 @@ function claim(id: string, status: "invited" | "dismissed"): void {
 
 export async function inviteTrialRequest(id: string, adminId: string): Promise<TrialInviteResult> {
   const { cfg, app } = env();
-  claim(id, "invited");
-  const row = app.db.select().from(trialRequests).where(eq(trialRequests.id, id)).get()!;
-  const code = createInvite(adminId, `试用申请：${row.email}`, TRIAL_INVITE_DAYS);
-  app.db.update(trialRequests).set({ inviteCode: code }).where(eq(trialRequests.id, id)).run();
+  const { code, row } = app.sqlite.transaction(() => {
+    claim(id, "invited");
+    const row = app.db.select().from(trialRequests).where(eq(trialRequests.id, id)).get()!;
+    const code = createInvite(adminId, `试用申请：${row.email}`, TRIAL_INVITE_DAYS);
+    app.db.update(trialRequests).set({ inviteCode: code }).where(eq(trialRequests.id, id)).run();
+    return { code, row };
+  })();
   const link = `${cfg.publicUrl}/register?invite=${code}`;
   if (!mailConfigured()) return { code, link, emailed: false, emailError: "没有配置发信" };
   try {
