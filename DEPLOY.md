@@ -1,7 +1,7 @@
 # 部署：自部署到 VPS
 
 演示站 <https://ivan.linjiejim.com> 就是按这份文档部署的：反向代理（Caddy，自动 HTTPS）→ PM2 → 本机端口；
-推送到 `main` 后由 GitHub Actions 检查并部署（`.github/workflows/deploy.yml`，见下文「推送即部署」）。
+显式启用 VPS 自动部署后，推送到 `main` 由 GitHub Actions 检查并部署（`.github/workflows/deploy.yml`，见下文「推送即部署」）。
 
 想自己架一个，照下面做；用 nginx、systemd 或别的进程管理器也行，要点只有四个：两个进程（server 对外、worker 只听 127.0.0.1）、
 提供构建好的 `apps/web/dist`、数据目录放在仓库外、按机器内存配好 worker 的内存预算。
@@ -69,25 +69,25 @@
 
 ## worker 内存预算
 
-worker 一个进程里放着 DuckDB、主线程、回测线程和回测用的价格面板。内存用到哪里都由配置封顶，按机器**晚高峰的可用内存**配
+worker 一个进程里放着 DuckDB、主线程、回测线程和回测用的价格面板。按机器**晚高峰的可用内存**和 cgroup 限制配
 （`free -m` 的 available，其它服务都在跑的时候），不是按空闲时：
 
 | 部分     | 上限                                             | 说明                                                                                                       |
 | -------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| DuckDB   | `DUCKDB_MEMORY_LIMIT`                            | 查询、缓存都在里面，超了报 Out of Memory（这次查询失败，不影响进程）；打开库（含重放 WAL）时就生效         |
+| DuckDB   | `DUCKDB_MEMORY_LIMIT`                            | 缓冲区预算，超出会导致查询失败。原生分配、线程和文件页仍会计入 RSS                                         |
 | 价格面板 | `BACKTEST_PANEL_MB`                              | 一次回测入选过的股票 × 交易日的 TypedArray，转交给回测线程、不受线程堆上限约束；超了这次回测报「行情太多」 |
 | 回测线程 | `BACKTEST_POOL_SIZE × BACKTEST_THREAD_MEMORY_MB` | 线程堆里只有结果对象；超了线程被终止、这次回测报错，线程自动重建                                           |
 | 其余     | 约 150 MB                                        | 主线程、DuckDB 自身开销                                                                                    |
 
 ```
-DUCKDB_MEMORY_LIMIT + BACKTEST_PANEL_MB + BACKTEST_POOL_SIZE × BACKTEST_THREAD_MEMORY_MB + 约 150 MB
+DUCKDB_MEMORY_LIMIT + BACKTEST_POOL_SIZE × (BACKTEST_PANEL_MB + BACKTEST_THREAD_MEMORY_MB) + 其它实测开销
   ≤ max_memory_restart（ecosystem.config.cjs 里是 900M）− 50 MB
 ```
 
 机器上也要放得下：跑大回测时 worker 比空闲时多用 `DUCKDB_MEMORY_LIMIT + BACKTEST_PANEL_MB + 线程堆`（参考配置约 600 MB），
 晚高峰（worker 空闲时量）的 available 至少要比这多 200 MB；不够就先降这几项，别指望 swap——
 swap 用满之前整机就会卡死，内核来不及杀进程（2026-11-03 演示站整机卡死 40 分钟，D110）。
-pm2 每 30 秒才量一次内存，`max_memory_restart` 只兜慢慢涨上去的情况，挡不住几秒内的尖峰——尖峰靠上面这几个上限。
+pm2 每 30 秒才量一次内存，`max_memory_restart` 只兜慢慢涨上去的情况，挡不住几秒内的尖峰。以上只是预算估计，必须实测高水位。
 单次回测超过 `BACKTEST_TIMEOUT_MS`（默认 120 秒）终止重建线程。
 
 **参考配置：2 核、3.6 GB、和十来个别的服务共用的机器**（演示站。11-03 晚高峰 available 只有 650–770 MB，
@@ -101,7 +101,7 @@ BACKTEST_THREAD_MEMORY_MB=160
 BACKTEST_PANEL_MB=256
 ```
 
-256 + 256 + 1 × 160 + 150 = 822 ≤ 850；大回测比空闲多用约 600 MB，950 − 600 ≥ 200。实测（Linux，合成行情仓，2201 只股票入选 × 约 2200 个交易日，面板约 240 MB，按流动性成交）：
+旧估算为 822 MB。历史实测（Linux，合成行情仓，2201 只股票入选 × 约 2200 个交易日，面板约 240 MB，按流动性成交）：
 一次全 A 股主板 9 年月度换仓的回测峰值 RSS 约 810 MB，`DUCKDB_MEMORY_LIMIT=384MB` 时约 940 MB；
 跑完空闲 30 秒后 worker 把 DuckDB 的缓存和回测线程还回去，回到约 290 MB（D110）。
 
@@ -113,8 +113,7 @@ BACKTEST_PANEL_MB=256
   赶在 pm2 的 `kill_timeout`（10 秒）之前；被打断的任务记「worker 重启」。
 - 回填（`scripts/backfill-full.sh`）时 worker 停着，可以给 DuckDB 多一些：`BACKFILL_MEMORY_LIMIT=512MB bash scripts/backfill-full.sh`。
 
-上线后看一次峰值 RSS（`pm2 monit`，或 `grep VmHWM /proc/<worker 的 pid>/status`），超了**先降 `DUCKDB_MEMORY_LIMIT`**，
-再降 `BACKTEST_PANEL_MB`（会有更多大回测被拒绝）。
+上线后看一次峰值 RSS（`pm2 monit`，或 `grep VmHWM /proc/<worker 的 pid>/status`），同时查 cgroup 的 `memory.peak`、`memory.events` 和 PM2 重启记录。RSS 紧张先把并发降到 1、下调 `BACKTEST_PANEL_MB`，增加余量后复测。DuckDB 报 pin block 分配失败时单独下调查询预算可能让查询更早失败。参见[三连与并发实验](docs/cloudflare-evidence.md)。
 
 ## 较老的发行版：原生模块
 
@@ -131,8 +130,10 @@ BACKTEST_PANEL_MB=256
 
 ## 推送即部署（可选）
 
+**已有实例注意**。工作流现在要求仓库变量 `DEPLOY_TARGET=vps`。没有该变量时，CI 仍检查代码，SSH 部署跳过。继续使用自动部署的 VPS 需要设置它。迁移到 [Cloudflare](docs/cloudflare.md) 时保持禁用，避免两套调度同时写入。
+
 `.github/workflows/deploy.yml` 在每个 PR 和 push 上跑检查（lint → format → typecheck → test → build）。
-部署 job 只在 `main`、并且配了仓库变量 `DEPLOY_ENVIRONMENT` 的仓库里运行，fork 里默认不会触发；两次部署排队、不并行。在服务器上它会：
+部署 job 只在 `main`、并且配了 `DEPLOY_TARGET=vps` 和仓库变量 `DEPLOY_ENVIRONMENT` 的仓库里运行，fork 里默认不会触发；两次部署排队、不并行。在服务器上它会：
 
 1. `scripts/deploy-wait-idle.mjs`：有任务在跑（夜间更新、回测、扫描）或有维护标记就等，最多 15 分钟；
    还忙就**放弃这次部署、什么都不动**，稍后在 Actions 里重跑即可。

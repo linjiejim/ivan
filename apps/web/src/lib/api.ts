@@ -12,12 +12,27 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    credentials: "same-origin",
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const send = () =>
+    fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  // CF 冷启动先从 D1/R2 恢复两库。只有网关明确标注的未就绪 GET 可以等待，不重放写操作。
+  let res = await send();
+  for (
+    let i = 0;
+    method === "GET" &&
+    i < 18 &&
+    res.status === 503 &&
+    res.headers.get("x-ivan-recovering") === "1";
+    i++
+  ) {
+    await res.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    res = await send();
+  }
   const text = await res.text();
   let data: unknown;
   try {

@@ -19,6 +19,8 @@ export interface WorkerEnv {
   wh: Warehouse;
   app: AppDbHandle;
   http: HttpLike;
+  /** CF 上结算引用新数据版本前，先提交仓库。 */
+  publishMarket?: () => Promise<void>;
   /** 「今天」（北京时间）；测试注入固定日期 */
   today?: () => DateStr;
   /** 简报用的模型；测试注入假模型（平时按配置建） */

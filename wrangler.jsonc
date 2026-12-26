@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ivan",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./apps/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api", "/api/*", "/internal/*", "/version.json"],
+  },
+  "vars": { "PUBLIC_URL": "http://localhost:8787" },
+  "containers": [
+    {
+      "class_name": "Ivan",
+      "scheduling_policy": "durable_object",
+      "images": { "app": { "dockerfile": "./cloudflare/Dockerfile", "build_context": "." } },
+    },
+  ],
+  "durable_objects": { "bindings": [{ "name": "IVAN", "class_name": "Ivan" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ivan"] }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ivan",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+  "r2_buckets": [{ "binding": "STORE", "bucket_name": "ivan-market" }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+}

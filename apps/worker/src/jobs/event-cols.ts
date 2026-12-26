@@ -66,6 +66,7 @@ export async function eventColsJob(ctx: JobContext): Promise<Record<string, unkn
   }
   const etl = etlContext(ctx.log, ctx.progress);
   const r = await backfillEventColumns(etl, "A", { maxYears: 1, force });
+  await env().publishMarket?.();
   let notBefore: number | null = null;
   if (!r.skipped && r.remaining > 0) {
     notBefore = nextAllowed(clock() + EVENT_COLS_GAP_MS);

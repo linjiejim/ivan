@@ -20,9 +20,14 @@
     "format:check": "prettier --check .",
     "ivan": "tsx apps/worker/src/cli.ts",
     "start": "node scripts/start.mjs",
-    "admin": "tsx apps/server/src/cli.ts"
+    "admin": "tsx apps/server/src/cli.ts",
+    "cf:check": "tsc -p cloudflare",
+    "cf:transfer": "node --import tsx apps/worker/src/cloud/transfer.ts",
+    "cf:smoke": "bash scripts/cloudflare-smoke.sh",
+    "bench:memory": "node --import tsx apps/worker/src/testing/memory.ts"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261223.1",
     "@eslint/js": "catalog:",
     "@types/node": "catalog:",
     "eslint": "catalog:",
@@ -33,7 +38,8 @@
     "turbo": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "4.177.0"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

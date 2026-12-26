@@ -62,10 +62,12 @@ export async function etlJob(ctx: JobContext): Promise<Record<string, unknown>> 
       acceptMissing: acceptMissingFromEnv(),
     });
   } catch (e) {
+    await env().publishMarket?.();
     if (retryable(e)) scheduleRetry(market, ctx);
     throw e;
   }
   // 补数据中（D111）：截至日已经往前推了，今晚再排一次接着补
+  await env().publishMarket?.();
   if (r.catchUp) scheduleRetry(market, ctx);
   if (!r.tradingDay)
     return {

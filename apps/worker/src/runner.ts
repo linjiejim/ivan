@@ -103,7 +103,7 @@ export function recoverStale(): number {
   sqlite
     .prepare(
       `UPDATE runs SET status = 'failed', error = 'worker 重启' WHERE status IN ('running', 'queued')
-      AND id NOT IN (SELECT json_extract(payload, '$.runId') FROM jobs WHERE status = 'queued')`,
+      AND id NOT IN (SELECT json_extract(payload, '$.runId') FROM jobs WHERE status = 'queued' AND json_extract(payload, '$.runId') IS NOT NULL)`,
     )
     .run();
   // 没跑完的复核：原运行上的 verify 状态也要收尾，否则回测页会一直显示「复核中」
@@ -111,7 +111,7 @@ export function recoverStale(): number {
     .prepare(
       `UPDATE runs SET verify = json_set(verify, '$.status', 'failed', '$.error', 'worker 重启')
        WHERE json_extract(verify, '$.status') IN ('queued', 'running')
-      AND id NOT IN (SELECT json_extract(payload, '$.runId') FROM jobs WHERE status = 'queued' AND kind = 'verify')`,
+      AND id NOT IN (SELECT json_extract(payload, '$.runId') FROM jobs WHERE status = 'queued' AND kind = 'verify' AND json_extract(payload, '$.runId') IS NOT NULL)`,
     )
     .run();
   return r.changes;
@@ -215,7 +215,7 @@ export function claim(lane: Lane, now: number = Date.now()): JobRow | undefined 
   };
 }
 
-async function execute(job: JobRow): Promise<void> {
+export async function execute(job: JobRow): Promise<void> {
   const { sqlite } = env().app;
   const setProgress = sqlite.prepare(`UPDATE jobs SET progress = ?, note = ? WHERE id = ?`);
   const setNote = sqlite.prepare(`UPDATE jobs SET note = ? WHERE id = ?`);
@@ -236,6 +236,7 @@ async function execute(job: JobRow): Promise<void> {
   const t0 = Date.now();
   try {
     const result = await HANDLERS[job.kind]!.run(ctx);
+    await env().publishMarket?.();
     sqlite
       .prepare(
         `UPDATE jobs SET status = 'done', progress = 1, result = ?, finished_at = ? WHERE id = ?`,
@@ -243,6 +244,7 @@ async function execute(job: JobRow): Promise<void> {
       .run(JSON.stringify(result), Date.now(), job.id);
     console.log(`[${job.kind} ${job.id}] 完成，用时 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   } catch (e) {
+    await env().publishMarket?.();
     const raw = e instanceof Error ? e.message : String(e);
     // 退出时打断的（查询被 interrupt、线程被终止）：和下次启动的 recoverStale 一样记「worker 重启」，不记打断时冒出来的错
     const msg = stopped ? "worker 重启" : raw;

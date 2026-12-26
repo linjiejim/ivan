@@ -34,6 +34,12 @@ packages/ai       LLM provider 配置（对话与夜间简报共用）
 个股证据、数字核对、跟踪健康度、决策回溯、两融与筹码），数据源覆盖见 [docs/probe-report.md](docs/probe-report.md)，
 界面设计系统（颜色、字体、组件、图标、插画）见 [docs/design-system.md](docs/design-system.md)。
 
+## Cloudflare 部署
+
+在可运行 Linux amd64 容器的 Docker 环境，装好依赖后执行 `pnpm cf:smoke`，即可用合成 A 股和港股数据跑通本地 Workers、静态资源、Durable Object、Container、D1、R2 和 Cron。无需 Cloudflare 账号或模型密钥。线上版本需要付费计划、预先建立的管理员和两市行情。
+
+[迁移、容量、费用与回滚](docs/cloudflare.md) · [故障诊断和复现实验](docs/cloudflare-evidence.md)。下方是继续使用本地文件和两个 Node 进程的自部署方式。
+
 ## 自部署
 
 需要 Node 22+、pnpm 10+，以及一个 OpenAI 兼容（默认 DeepSeek）或 Anthropic 的 API key。除此之外不需要任何外部服务：

@@ -14,7 +14,8 @@ import { jobs, newId } from "@ivan/db";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { etlJob } from "./jobs/etl.ts";
-import { claim, computeBlocked, scheduleIdleTrim, shouldWait } from "./runner.ts";
+import { setEventColsClockForTest } from "./jobs/event-cols.ts";
+import { claim, enqueue, execute, computeBlocked, scheduleIdleTrim, shouldWait } from "./runner.ts";
 import { fakeJobContext, makeTestEnv } from "./testing/harness.ts";
 
 const idle = { maintenance: false, blocked: false, computeRunning: 0 };
@@ -295,4 +296,30 @@ describe("自动重跑（D73）", () => {
       expect(retries()).toEqual([expect.objectContaining({ attempt: 1, status: "queued" })]);
     });
   });
+});
+
+it("行情任务在快照持久化之前不能显示完成", async () => {
+  const t = await makeTestEnv();
+  cleanup = t.cleanup;
+  const id = enqueue("event_cols", {});
+  const getStatus = () =>
+    t.env.app.sqlite.prepare("SELECT status FROM jobs WHERE id=?").pluck().get(id);
+  let resolve!: () => void;
+  const gate = new Promise<void>((done) => {
+    resolve = done;
+  });
+  const publish = vi.fn(() => gate);
+  t.env.publishMarket = publish;
+  setEventColsClockForTest(() => Date.parse("2025-01-01T10:00:00Z"));
+  try {
+    const done = execute(claim("etl")!);
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(getStatus()).toBe("running");
+    resolve();
+    await done;
+    expect(getStatus()).toBe("done");
+  } finally {
+    resolve();
+    setEventColsClockForTest();
+  }
 });

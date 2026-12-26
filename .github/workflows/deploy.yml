@@ -1,7 +1,7 @@
 # 持续集成 + 部署演示站（自己部署见 DEPLOY.md）。
 #   - PR：只跑检查（lint / format / typecheck / test / build）
 #   - push main：检查通过后 SSH 到服务器，等 worker 空闲 → 拉代码 → 锁文件变了才重装 → 构建前端 → 重启 → 健康检查
-# 部署只在配了仓库变量 DEPLOY_ENVIRONMENT（environment 名）的仓库运行，fork 里默认不会触发。
+# 部署只在配了 DEPLOY_TARGET=vps 和仓库变量 DEPLOY_ENVIRONMENT（environment 名）的仓库运行，fork 里默认不会触发。
 # environment 的 secrets：DEV_SERVER_HOST / PORT / USERNAME / SSH_KEY（专用 CI 登录 key），以及 DEPLOY_APP_DIR（服务器上的仓库目录）——
 # 它也放 secrets，是为了在公开的运行日志里打码（vars.* 会原样印出来）。端口从服务器上的 .env 读，不进日志。
 # 服务器用只读 deploy key（~/.ssh/deploy_ivan）经 ssh.github.com:443 拉代码，仓库私有或公开都一样。
@@ -29,12 +29,13 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
+      - run: pnpm cf:check
       - run: pnpm test
       - run: pnpm build
 
   deploy:
     needs: [check]
-    if: vars.DEPLOY_ENVIRONMENT != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: vars.DEPLOY_TARGET == 'vps' && vars.DEPLOY_ENVIRONMENT != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: ${{ vars.DEPLOY_ENVIRONMENT }}
     # 两次部署不并行：后一次排队等前一次做完

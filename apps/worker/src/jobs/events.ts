@@ -133,6 +133,7 @@ export async function eventsJob(ctx: JobContext): Promise<Record<string, unknown
       const covered = status[id].coveredFrom;
       return !!r && r.ok && r.remaining === 0 && !r.failed.length && !!covered && covered <= since;
     });
+  await env().publishMarket?.();
   let notBefore: number | null = null;
   let eventCols: string | null = null;
   if (again) {

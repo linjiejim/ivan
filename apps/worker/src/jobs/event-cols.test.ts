@@ -58,7 +58,13 @@ describe("event_cols 任务", () => {
     const asOf = await committedAsOf(wh, "A");
     const now = cst("2026-10-09T10:00:00");
     setEventColsClockForTest(() => now);
+    let publications = 0;
+    t.env.publishMarket = async () => {
+      expect(queued(t)).toEqual([]);
+      publications++;
+    };
     const r1 = await eventColsJob(fakeJobContext("event_cols", { market: "A" }));
+    expect(publications).toBe(1);
     expect(r1).toMatchObject({
       years: [2025],
       remaining: 1,
