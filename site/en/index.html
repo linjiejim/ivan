@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ivan: backtest a stock strategy, then track it for real</title>
+    <meta
+      name="description"
+      content="Turn a stock-picking idea into rules, backtest it on China A-share and Hong Kong history, then replay it after every close. Open source, self-hosted."
+    />
+    <meta name="theme-color" content="#f4f1e9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#100f0d" media="(prefers-color-scheme: dark)" />
+    <link rel="canonical" href="https://ivan.linjiejim.com/en/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://ivan.linjiejim.com/" />
+    <link rel="alternate" hreflang="en" href="https://ivan.linjiejim.com/en/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ivan.linjiejim.com/en/" />
+    <meta property="og:title" content="Ivan: backtest a stock strategy, then track it for real" />
+    <meta
+      property="og:description"
+      content="Turn a stock-picking idea into rules, backtest it on China A-share and Hong Kong history, then replay it after every close. Open source, self-hosted."
+    />
+    <meta property="og:image" content="https://ivan.linjiejim.com/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" href="../ink.webp" as="image" />
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <img class="hero-art" src="../ink.webp" alt="" width="1536" height="1024" />
+      <div class="wrap">
+        <div class="top">
+          <a class="brand" href="./"
+            ><svg viewBox="0 0 40 22" fill="none" aria-hidden="true">
+              <path d="M.5 12.4 18 11.75v1.3z" fill="currentColor" />
+              <g
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M18 1.5v19" />
+                <path d="M18 12.4h3.5c6.9 0 6.9-5.4 13.8-5.4h3.2" />
+              </g></svg
+            >Ivan</a
+          >
+          <nav aria-label="Main">
+            <a href="https://github.com/linjiejim/ivan">GitHub</a>
+            <a href="../" hreflang="zh-CN" lang="zh-CN">中文</a>
+          </nav>
+        </div>
+        <div class="hero-copy">
+          <h1>Let history test it.<br />Then let time.</h1>
+          <p class="lede">
+            Describe a stock-picking idea in plain words. AI writes it as rules and the engine
+            backtests them. Once live, the same rules run again after every close, drawn on the same
+            curve. For China A-shares and Hong Kong. Open source, self-hosted.
+          </p>
+          <div class="actions">
+            <a class="btn primary" href="#start">Run it yourself</a>
+            <a class="btn" href="https://www.youtube.com/watch?v=45qxmfzw8Ek"
+              >Watch the 48-second intro</a
+            >
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section>
+        <div class="wrap">
+          <h2>A good backtest is not a good strategy yet</h2>
+          <p class="intro">
+            Ivan puts two things side by side: how the rules did in the past, and how they have done
+            since the day they went live. Whether it was a pattern or overfitting, time will tell.
+          </p>
+          <figure class="shot">
+            <picture>
+              <source
+                srcset="../screens/run-dark-phone.webp"
+                media="(max-width: 40rem) and (prefers-color-scheme: dark)"
+                width="716"
+                height="912"
+              />
+              <source
+                srcset="../screens/run-light-phone.webp"
+                media="(max-width: 40rem)"
+                width="716"
+                height="912"
+              />
+              <source srcset="../screens/run-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img
+                src="../screens/run-light.webp"
+                alt="Tracking page: the backtest curve on the left, a vertical line on launch day, the live tracking curve on the right, and the benchmark in grey below"
+                width="2208"
+                height="880"
+                loading="lazy"
+              />
+            </picture>
+            <figcaption>
+              The real interface, with a paper portfolio, not real money. The sample is 438 stocks
+              picked by today’s market cap, so returns look better than they should. It is here to
+              show the screen.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>From one sentence to nightly tracking</h2>
+          <ol class="steps">
+            <li>
+              <h3>Say the idea</h3>
+              <p>
+                “Large companies with low valuations and high dividends, rebalanced monthly.” AI
+                writes a strategy card. Nothing takes effect until you confirm it.
+              </p>
+            </li>
+            <li>
+              <h3>Backtest</h3>
+              <p>
+                The engine simulates every trading day, with slippage, fees, price limits and
+                suspensions included.
+              </p>
+            </li>
+            <li>
+              <h3>Hear the bad news first</h3>
+              <p>
+                Weaker out of sample, returns from a handful of stocks, too few trades, fragile
+                parameters: it tells you without being asked.
+              </p>
+            </li>
+            <li>
+              <h3>Track it live</h3>
+              <p>
+                A paper portfolio runs the same rules every night, plans the next day, and shows
+                whether it has drifted from the backtest.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>Why the numbers hold up</h2>
+          <dl class="rules">
+            <div>
+              <dt>The model never touches a number</dt>
+              <dd>
+                AI translates ideas and explains results. Every figure on screen comes from the
+                engine, and figures in chat are checked against their source.
+              </dd>
+            </div>
+            <div>
+              <dt>Only rules get backtested</dt>
+              <dd>
+                Asking a model to pick stocks in the past lets it peek at the answer, because its
+                training data already contains the future.
+              </dd>
+            </div>
+            <div>
+              <dt>Only what was known that day</dt>
+              <dd>
+                Financials count from their announcement date, and the A-share universe keeps
+                companies that have since been delisted.
+              </dd>
+            </div>
+            <div>
+              <dt>What is written stays written</dt>
+              <dd>
+                Every launch and every nightly plan goes into an append-only ledger, so you can see
+                exactly what you saw that day.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="start">
+        <div class="wrap">
+          <h2>Run it on your own computer</h2>
+          <p class="intro">
+            There is no hosted version. Your data, accounts and keys stay with you. Start with 300
+            stocks, then fill in the rest if you like it. The interface is in Chinese.
+          </p>
+          <div class="start">
+            <div class="code">
+              <button
+                class="copy"
+                type="button"
+                hidden
+                data-done="Copied"
+                data-failed="Copy failed"
+              >
+                Copy
+              </button>
+              <pre tabindex="0"><code>git clone https://github.com/linjiejim/ivan.git
+cd ivan
+pnpm install
+pnpm build
+pnpm init-env    <span class="c"># writes .env with random secrets, then add your model key</span>
+pnpm ivan backfill --market A --top 300 --since 2016-01-01    <span class="c"># 300 stocks, about 20 minutes; waits by itself if rate-limited</span>
+pnpm start       <span class="c"># http://localhost:18905, the first account is the admin</span></code></pre>
+            </div>
+            <dl class="needs">
+              <div>
+                <dt>System</dt>
+                <dd>macOS or Linux</dd>
+              </div>
+              <div>
+                <dt>Software</dt>
+                <dd>Node 22.12+ and pnpm 10</dd>
+              </div>
+              <div>
+                <dt>Disk</dt>
+                <dd>2 GB to try, 15 GB or more for everything</dd>
+              </div>
+              <div>
+                <dt>Model key</dt>
+                <dd>
+                  DeepSeek, any OpenAI-compatible service, or Anthropic. Backtests work without one,
+                  chat does not
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <p class="after">
+            For nightly updates and long-term tracking, put it on a Linux server that stays on. Two
+            cores and 4 GB of memory are enough.
+          </p>
+          <div class="actions">
+            <a
+              class="btn primary"
+              href="https://github.com/linjiejim/ivan/blob/main/README.en.md#self-hosting"
+              >Read the full steps</a
+            >
+            <a class="btn" href="https://github.com/linjiejim/ivan/blob/main/DEPLOY.md"
+              >Deploy to a server (Chinese)</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>The hosted beta closed on 27 December 2026 and no longer accepts sign-ups or logins.</p>
+        <p>
+          For research only, not investment advice. Market data comes from unofficial third-party
+          endpoints and may be wrong, late or incomplete. Ivan does not connect to brokers and never
+          places orders.
+        </p>
+        <nav aria-label="Footer">
+          <a href="https://github.com/linjiejim/ivan">GitHub</a>
+          <a href="https://github.com/linjiejim/ivan/blob/main/LICENSE">MIT license</a>
+          <a href="https://jimlin.me">By Jim Lin</a>
+        </nav>
+      </div>
+    </footer>
+    <script src="../main.js" defer></script>
+  </body>
+</html>

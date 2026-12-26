@@ -1,0 +1,37 @@
+# 介绍页 site/（纯 HTML，没有构建）→ GitHub Pages：https://ivan.linjiejim.com
+# Cloudflare Web Analytics：仓库变量 CF_WEB_ANALYTICS（"域名=token"）只注入到要上传的那份，不进仓库；fork 没配就不加。
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "scripts/cf-web-analytics.mjs", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'linjiejim/ivan'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: node scripts/cf-web-analytics.mjs site
+        env:
+          CF_WEB_ANALYTICS: ${{ vars.CF_WEB_ANALYTICS }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
