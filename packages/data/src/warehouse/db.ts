@@ -46,6 +46,14 @@ function normalize(v: unknown): unknown {
 }
 
 export class Warehouse {
+  // 不能复用 writeChain：组装期间仍需允许其他连接读数据，且不能锁住 ETL 自身的写操作。
+  private inputChain: Promise<void> = Promise.resolve();
+  assemble<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.inputChain.then(fn);
+    this.inputChain = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
   private writeChain: Promise<unknown> = Promise.resolve();
   private columnTypes = new Map<string, Array<{ name: string; type: string }>>();
   /** streamColumns 正在用的连接（退出时一起打断） */

@@ -166,6 +166,9 @@ export async function runSimulation(
   if (!slot) return runSimTasks(input, opts);
   const id = ++seq;
   const thread = slot.thread;
+  const buffers = transferables(input);
+  // 大面板已转交给线程。连续提交不会触发 30 秒空闲回收，不能等下一轮 GC 才释放。
+  const large = buffers.reduce((n, b) => n + b.byteLength, 0) >= 64 * 2 ** 20;
   slot.used = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const listeners: Array<[string, Listener]> = [];
@@ -212,11 +215,12 @@ export async function runSimulation(
       timer = setTimeout(() => {
         fail(`回测线程 ${timeoutText(timeoutMs)}没有返回结果，已重启线程`);
       }, timeoutMs);
-      thread.postMessage({ id, input, tasks: opts.tasks, seed: opts.seed }, transferables(input));
+      thread.postMessage({ id, input, tasks: opts.tasks, seed: opts.seed }, buffers);
     });
   } finally {
     if (timer) clearTimeout(timer);
     for (const [ev, fn] of listeners) thread.off(ev, fn);
+    if (large && !stopping && slot.thread === thread) respawn(slot);
     slot.busy = false;
     waiting.shift()?.();
   }

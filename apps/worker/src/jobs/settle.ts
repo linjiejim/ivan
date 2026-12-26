@@ -111,7 +111,7 @@ async function settleOne(
     wh,
     spec,
     { start: t.startDate, end: latest, capital: t.capital, oosMonths: 0, exec },
-    { appendNextDay: true },
+    { appendNextDay: true, maxPanelBytes: env().cfg.backtestPanelMb * 2 ** 20 },
   );
   const planDate = built.input.calendar.at(-1)!;
   // 上一晚存下的指纹；今晚的指纹都要在转交线程之前算

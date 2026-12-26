@@ -312,13 +312,18 @@ export async function runSelectionScored(
   const out = new Map<DateStr, Array<{ code: string; score: number }>>();
   if (!dates.length) return out;
   const sctx = sctxIn ?? (await selectionContext(wh, spec));
-  const rows = await wh.all<{ date: string; code: string; score: number }>(
-    compileSelection(spec, dates, limit, sctx),
-  );
-  for (const r of rows) {
-    let l = out.get(r.date);
-    if (!l) out.set(r.date, (l = []));
-    l.push({ code: r.code, score: Number(r.score) });
+  // 所有分位、行业上限和最终排名都按决策日分区。保留完整横截面，只切日期。
+  const days = [...new Set(dates)].sort();
+  const step = 24;
+  for (let i = 0; i < days.length; i += step) {
+    const rows = await wh.all<{ date: string; code: string; score: number }>(
+      compileSelection(spec, days.slice(i, i + step), limit, sctx),
+    );
+    for (const r of rows) {
+      let l = out.get(r.date);
+      if (!l) out.set(r.date, (l = []));
+      l.push({ code: r.code, score: Number(r.score) });
+    }
   }
   return out;
 }
