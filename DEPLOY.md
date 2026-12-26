@@ -1,71 +1,103 @@
-# 部署：自部署到 VPS
+# 部署到服务器
 
-演示站 <https://ivan.linjiejim.com> 就是按这份文档部署的：反向代理（Caddy，自动 HTTPS）→ PM2 → 本机端口；
-推送到 `main` 后由 GitHub Actions 检查并部署（`.github/workflows/deploy.yml`，见下文「推送即部署」）。
+这份文档讲怎么把 Ivan 放到一台一直开着的 Linux 服务器上：第一次上线、内存怎么配、升级、备份和回滚。
+只想在自己电脑上试一下，看 [README](README.md#在自己电脑上跑起来) 就够了。
 
-想自己架一个，照下面做；用 nginx、systemd 或别的进程管理器也行，要点只有四个：两个进程（server 对外、worker 只听 127.0.0.1）、
-提供构建好的 `apps/web/dist`、数据目录放在仓库外、按机器内存配好 worker 的内存预算。
+结构很简单：反向代理（自动 HTTPS）→ `ivan-server`（网页和接口）→ `ivan-worker`（行情、回测、每晚更新，只在本机监听）。
+下面用 PM2 和 Caddy 举例，用 systemd、nginx 也行，要点只有四个：两个进程都要跑、先构建前端、数据目录放在仓库外、按机器内存配好 worker。
 
 ## 一览
 
-| 项       | 建议                                                                                                                          |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 机器     | Linux x64，2 核、4 GB 内存的 VPS 够用（和别的服务共用、晚高峰只剩约 0.7 GB 也能跑，见「worker 内存预算」）；磁盘留 15 GB 以上 |
-| 运行时   | Node 22（nvm）、pnpm 10、PM2；较老的发行版另见「较老的发行版：原生模块」                                                      |
-| 代码     | 仓库克隆所在的目录（下文记作 `$APP_DIR`；`ecosystem.config.cjs` 用自身所在目录作工作目录）                                    |
-| 数据     | `.env` 的 `DATA_DIR`（`app.sqlite` 应用库、`market.duckdb` 行情仓）——**建议放在仓库外**，拉代码、重置都碰不到                 |
-| 配置     | `$APP_DIR/.env`（不进 git；密钥在服务器上生成）                                                                               |
-| 进程     | PM2 `ivan-server`（`PORT`，设 `HOST=127.0.0.1` 只让反向代理访问）+ `ivan-worker`（`WORKER_PORT`，内部接口）                   |
-| 反向代理 | 域名 → `127.0.0.1:$PORT`                                                                                                      |
-| 日志     | `$APP_DIR/logs/*.log`（建议用 logrotate 每天轮转）                                                                            |
-
-全量行情仓（A 股 + 港股，2013 年起）约 5–6 GB；升级前脚本会在旁边拷一份备份，所以磁盘要留出两倍以上。
+| 项     | 建议                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------- |
+| 机器   | Linux x64，2 核、4 GB 内存；机器上还跑着别的服务时，先看「worker 内存预算」                         |
+| 磁盘   | 留 15 GB 以上。全量行情仓（A 股 + 港股，2013 年起）约 5–6 GB，升级前会在旁边拷一份备份              |
+| 运行时 | Node 22（nvm）、pnpm 10、PM2；较老的发行版另见「较老的发行版：原生模块」                            |
+| 代码   | 仓库克隆所在的目录，下文记作 `$APP_DIR`                                                             |
+| 数据   | `.env` 的 `DATA_DIR`：`app.sqlite` 应用库、`market.duckdb` 行情仓。放在仓库外，拉代码、重置都碰不到 |
+| 配置   | `$APP_DIR/.env`，不进 git                                                                           |
+| 端口   | `PORT`（网页，默认 18905）、`WORKER_PORT`（内部，默认 18915）。都不要直接开放到公网                 |
+| 日志   | `$APP_DIR/logs/*.log`，建议用 logrotate 每天轮转                                                    |
 
 ## 第一次上线
 
-1. **选端口**：`ss -tln` 确认 `.env` 里的 `PORT`、`WORKER_PORT`（默认 18905 / 18915）没被占用。
-2. **克隆、装依赖、构建**：
+先启动、注册好管理员，再对外开放：空库第一个注册的人会成为管理员，顺序反了可能被别人抢先。
 
-   ```bash
-   git clone https://github.com/linjiejim/ivan.git && cd ivan
-   pnpm install --frozen-lockfile
-   pnpm rebuild esbuild          # 有的主机会忽略 esbuild 的安装脚本；tsx 运行时要用它
-   bash scripts/ensure-native.sh # better-sqlite3 能加载就跳过；加载不了就从源码编译（见下文）
-   pnpm build
-   ```
+**1. 装好代码**
 
-3. **`.env`**：从 `.env.example` 起。和默认值不同的通常是这几项：
+```bash
+npm install -g pnpm@10 pm2
+git clone https://github.com/linjiejim/ivan.git && cd ivan
+pnpm install --frozen-lockfile
+pnpm rebuild esbuild          # 有的主机会忽略 esbuild 的安装脚本
+bash scripts/ensure-native.sh # better-sqlite3 能加载就跳过，加载不了就从源码编译
+pnpm build
+```
 
-   - `PORT`、`WORKER_PORT`，`HOST=127.0.0.1`；
-   - `PUBLIC_URL=https://你的域名`；
-   - `DATA_DIR=/某个仓库外的目录/data`；
-   - `BETTER_AUTH_SECRET`、`INTERNAL_SECRET`：在服务器上用 `openssl rand -base64 32` 生成；
-   - `LLM_API_KEY`：从本机经管道传过去，不要出现在命令行历史里；
-   - 内存预算的几项（`DUCKDB_MEMORY_LIMIT`、`BACKTEST_PANEL_MB`、`BACKTEST_POOL_SIZE`、`BACKTEST_THREAD_MEMORY_MB`），见下一节。
+**2. 写配置**
 
-4. **行情仓**：按 [README](README.md)「首次回填行情仓」回填（worker 停着时跑），或者先把本机回填好的 `market.duckdb`
-   传到 `DATA_DIR`（马上能用），再按下文「维护」做全量回填。
-5. **启动**：`pm2 start ecosystem.config.cjs && pm2 save`；`curl 127.0.0.1:$PORT/api/setup` 应返回 `{"needsAdmin":true}`。
-6. **先注册管理员再公开**（空库第一个注册的人自动成为管理员）——在服务器上直接向本机端口注册，口令不进命令行历史：
+```bash
+pnpm init-env                 # 生成 .env，两个密钥是随机的
+ss -tln                       # 看 18905、18915 有没有被占用
+```
 
-   ```bash
-   read -r -p "邮箱: " E; read -r -s -p "密码（至少 8 位）: " P; echo; export E P
-   node -e "console.log(JSON.stringify({email:process.env.E,password:process.env.P,name:process.env.E.split('@')[0]}))" | \
-     curl -s -X POST "http://127.0.0.1:$PORT/api/auth/sign-up/email" \
-       -H "Origin: $PUBLIC_URL" -H "content-type: application/json" --data @-; echo
-   unset E P
-   ```
+编辑 `.env`，改这几项：
 
-7. **反向代理与域名**：例如在 Caddyfile 里加一段（先备份），`caddy validate` 通过后 `systemctl reload caddy`：
+| 变量          | 填什么                                                           |
+| ------------- | ---------------------------------------------------------------- |
+| `PUBLIC_URL`  | `https://你的域名`，不带末尾的斜杠。和浏览器地址对不上就登录不了 |
+| `HOST`        | `127.0.0.1`，只让反向代理访问                                    |
+| `DATA_DIR`    | 仓库外的绝对路径，比如 `/srv/ivan-data`                          |
+| `LLM_API_KEY` | 模型的 key。不要写在命令行里，会留在历史记录中                   |
+| 内存几项      | 4 GB 或更小的机器，照「worker 内存预算」里的参考配置填           |
 
-   ```
-   ivan.example.com {
-   	encode zstd gzip
-   	reverse_proxy 127.0.0.1:18905
-   }
-   ```
+密钥还是示例里的占位值、`PUBLIC_URL` 又是公网地址时，server 会拒绝启动。
 
-   域名加一条 A 记录指向服务器，证书由 Caddy 自动签发。
+**3. 启动，并设成开机自启**
+
+```bash
+pm2 start ecosystem.config.cjs && pm2 save
+pm2 startup                   # 照它打印的那条命令再执行一次
+curl "http://127.0.0.1:18905/api/setup"   # 应返回 {"needsAdmin":true,…}
+```
+
+**4. 注册管理员**（在服务器上执行，口令不进命令行历史）
+
+```bash
+PUBLIC_URL=$(grep '^PUBLIC_URL=' .env | cut -d= -f2-); PORT=$(grep '^PORT=' .env | cut -d= -f2)
+read -r -p "邮箱: " E; read -r -s -p "密码（至少 8 位）: " P; echo; export E P
+node -e "console.log(JSON.stringify({email:process.env.E,password:process.env.P,name:process.env.E.split('@')[0]}))" | \
+  curl -s -X POST "http://127.0.0.1:$PORT/api/auth/sign-up/email" \
+    -H "Origin: $PUBLIC_URL" -H "content-type: application/json" --data @-; echo
+unset E P
+```
+
+**5. 回填行情**（全量约 2–4 小时，断开 SSH 也会继续）
+
+```bash
+nohup bash scripts/backfill-full.sh >/dev/null 2>&1 &
+tail -f logs/backfill-*.log
+```
+
+脚本会自己停掉 worker、回填 A 股和港股、再把 worker 拉起来。中断了重跑同一条命令，会接着做。
+本机已经回填过的，也可以停掉 worker 后直接把 `market.duckdb` 传到 `DATA_DIR`。
+
+**6. 接上域名**：域名加一条 A 记录指向服务器。Caddyfile 里加一段（改之前先备份），`caddy validate` 通过后 `systemctl reload caddy`：
+
+```
+ivan.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:18905
+}
+```
+
+**7. 检查一遍**
+
+- 浏览器打开域名能登录，管理页的数据卡显示两个市场的最新日期。
+- 从「策略」选一个预置策略，跑一次回测，能出结果。
+- `pm2 status` 里两个进程都是 online，重启次数不再增加。
+- 从外面访问 `http://服务器IP:18905` 应该连不上。
+- 第二天看板写着数据已更新。没更新时，横幅会写原因。
 
 ## worker 内存预算
 
@@ -86,11 +118,11 @@ DUCKDB_MEMORY_LIMIT + BACKTEST_POOL_SIZE × (BACKTEST_PANEL_MB + BACKTEST_THREAD
 
 机器上也要放得下：跑大回测时 worker 比空闲时多用 `DUCKDB_MEMORY_LIMIT + BACKTEST_PANEL_MB + 线程堆`（参考配置约 600 MB），
 晚高峰（worker 空闲时量）的 available 至少要比这多 200 MB；不够就先降这几项，别指望 swap——
-swap 用满之前整机就会卡死，内核来不及杀进程（2026-11-03 演示站整机卡死 40 分钟，D110）。
+swap 用满之前整机就会卡死，内核来不及杀进程（2026-11-03 真实发生过，整机卡死 40 分钟，D110）。
 pm2 每 30 秒才量一次内存，`max_memory_restart` 只兜慢慢涨上去的情况，挡不住几秒内的尖峰——尖峰靠上面这几个上限。
 单次回测超过 `BACKTEST_TIMEOUT_MS`（默认 120 秒）终止重建线程。
 
-**参考配置：2 核、3.6 GB、和十来个别的服务共用的机器**（演示站。11-03 晚高峰 available 只有 650–770 MB，
+**参考配置：2 核、3.6 GB、和十来个别的服务共用的机器**（一台真实跑过的服务器。11-03 晚高峰 available 只有 650–770 MB，
 当时 worker 空闲也占着约 570 MB；有了空闲回收，worker 空闲约 290 MB，晚高峰 available 约 0.95 GB）：
 
 ```
@@ -130,6 +162,48 @@ BACKTEST_PANEL_MB=256
 - **DuckDB** 的预编译要 glibc 2.25，直接可用。
 
 新一些的系统上这几步都是空操作。
+
+## 升级到新版本
+
+避开工作日北京时间 17:30–19:30 的夜间更新。大版本之前先做一次备份（见下一节）。
+
+```bash
+cd "$APP_DIR"
+node --no-warnings scripts/deploy-wait-idle.mjs   # 等手上的任务做完；提示还忙就过会儿再来
+git pull --ff-only
+pnpm install --frozen-lockfile && pnpm rebuild esbuild && bash scripts/ensure-native.sh
+pnpm build
+pm2 startOrRestart ecosystem.config.cjs --update-env && pm2 save
+```
+
+应用库会自动升级。看板如果提示「行情仓需要升级」，再跑一次 `bash scripts/migrate.sh`（见「行情仓升级」）。
+
+## 备份与恢复
+
+真正不能丢的是应用库：账号、策略、回测、跟踪和账本都在里面，只有几 MB 到几百 MB。行情仓丢了可以重新回填，只是要花几小时。
+
+```bash
+# 应用库：不用停服务，建议每天一次，并拷到别的机器
+sqlite3 "$DATA_DIR/app.sqlite" ".backup '备份目录/app-$(date +%F).sqlite'"
+
+# 行情仓：要先停 worker，做完再拉起来
+pm2 stop ivan-worker && cp "$DATA_DIR/market.duckdb" 备份目录/ && pm2 start ivan-worker
+```
+
+`.env` 也要另存一份，丢了 `BETTER_AUTH_SECRET` 所有人都得重新登录。恢复的步骤见「回滚」。
+
+## 遇到问题先看这里
+
+| 现象                              | 多半是                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------- |
+| server 起不来，日志说密钥是占位值 | `.env` 里的 `BETTER_AUTH_SECRET`、`INTERNAL_SECRET` 没换，用 `openssl rand -base64 32` 生成 |
+| 登录或注册一直失败                | `PUBLIC_URL` 和浏览器地址不一致（协议、域名、端口都要对上），改完重启 server                |
+| 界面提示行情服务没有运行          | worker 没起来，或者正在回填。看 `pm2 status` 和 `logs/worker.error.log`                     |
+| 数据没更新                        | 看板横幅会写原因。多半是数据源限流，会自动重跑，见「数据源风控时的夜间更新」                |
+| 回测报「行情太多」                | 超过 `BACKTEST_PANEL_MB`，缩短区间、降低换仓频率，或者按内存余量调大                        |
+| 回测报 Out of Memory              | `DUCKDB_MEMORY_LIMIT` 太小，256MB 起步                                                      |
+| 命令行报数据库被占用              | worker 在跑时独占行情仓，先 `pm2 stop ivan-worker`                                          |
+| 能用，但不能对话                  | `LLM_API_KEY` 没填或失效                                                                    |
 
 ## 推送即部署（可选）
 
