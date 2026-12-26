@@ -5,8 +5,8 @@ English · [中文](README.md)
 > **The interface, prompts, and docs are in Chinese.** Ivan targets the A-share and Hong Kong markets, and the UI, the chat agent,
 > and the design records under `docs/` are written in Chinese. This page is an English overview.
 
-AI-native stock-screening strategy backtesting and forward tracking for China A-shares and Hong Kong stocks, built to be self-hosted.
-Demo site: <https://ivan.linjiejim.com> (sign-up requires an invite code).
+AI-native stock-screening strategy backtesting and forward tracking for China A-shares and Hong Kong stocks.
+Open source and self-hosted: there is no public hosted service, you run your own.
 
 Describe a screening idea in plain language → the AI translates it into a structured strategy (it only takes effect after you confirm it on a card)
 → the engine backtests it on point-in-time-correct history → when you're happy, put it live: after every trading day's close the rules are replayed
@@ -46,30 +46,34 @@ Design decisions are recorded (in Chinese) under [docs/specs](docs/specs/README.
 You need Node 22+, pnpm 10+, and an API key for an OpenAI-compatible provider (DeepSeek by default) or Anthropic.
 Nothing else: the app database is `data/app.sqlite` and the market warehouse is `data/market.duckdb`.
 
+Try it on your own computer with a small sample first:
+
 ```bash
+git clone https://github.com/linjiejim/ivan.git && cd ivan
 pnpm install
-cp .env.example .env        # at least set BETTER_AUTH_SECRET, INTERNAL_SECRET, PUBLIC_URL, LLM_API_KEY
-pnpm build                  # build the frontend
-
-pnpm ivan probe                         # check the data sources are reachable (read-only, a minute or two)
-pnpm ivan backfill --market A           # A-shares since 2013 (resumable; run while the worker is stopped)
-pnpm ivan backfill --market HK          # Hong Kong
-pnpm ivan doctor                        # table sizes and latest dates
-
-pm2 start ecosystem.config.cjs && pm2 save   # or `pnpm start`
+pnpm build
+pnpm init-env               # writes .env with random secrets; then put your model key in LLM_API_KEY
+pnpm ivan probe             # check the data sources are reachable (read-only)
+pnpm ivan backfill --market A --top 300 --since 2016-01-01   # the 300 largest A-shares
+pnpm start                  # http://localhost:18905
 ```
 
-A full A-share + HK backfill takes roughly 2–4 hours because requests are deliberately slow. To try it out first, backfill only the largest names:
-`pnpm ivan backfill --market A --top 300 --since 2016-01-01`.
+**The first account to register becomes the admin**, after which sign-up needs an invite code (generated in the admin page or with `pnpm admin invite`).
 
-Open `PUBLIC_URL`; **the first account to register becomes the admin**, after which sign-up needs an invite code (generated in the admin page or with `pnpm admin invite`).
+For real use, stop the app and backfill everything. It takes roughly 2–4 hours because requests are deliberately slow, and it is resumable:
+
+```bash
+pnpm ivan backfill --market A           # A-shares since 2013, delisted stocks included
+pnpm ivan backfill --market HK          # Hong Kong
+pnpm ivan doctor                        # table sizes and latest dates
+```
 
 To let strangers ask for a code, set `TRIAL_REQUESTS_ENABLED=true`: the login page gains a "request a trial" form, requests land in the admin page,
 and the admin sends an invite or dismisses each one. Add a [Resend](https://resend.com) `RESEND_API_KEY` and `TRIAL_NOTIFY_TO` to get an email for every new request;
 to email invites straight to applicants, verify your own domain in Resend and set `MAIL_FROM` (see `.env.example`).
 
-Running it on a VPS behind a reverse proxy, the worker memory budget, older Linux distributions, push-to-deploy with GitHub Actions,
-warehouse upgrades, and rollback are covered in [DEPLOY.md](DEPLOY.md) (Chinese).
+Going live on a server, the worker memory budget, upgrades, backups, troubleshooting, push-to-deploy, and rollback are covered
+in [DEPLOY.md](DEPLOY.md) (Chinese).
 
 ## Development
 

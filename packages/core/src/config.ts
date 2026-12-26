@@ -100,6 +100,23 @@ export function loadConfig(): Config {
   return cached;
 }
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * 对外提供服务（PUBLIC_URL 不是本机地址）却还在用公开的占位密钥时，返回这些变量名。
+ * 仓库是公开的：照抄 .env.example 的占位值，等于谁都能伪造登录态，所以 server 见到就不启动。
+ */
+export function placeholderSecrets(
+  cfg: Pick<Config, "publicUrl" | "authSecret" | "internalSecret">,
+): string[] {
+  if (LOCAL_HOSTS.has(new URL(cfg.publicUrl).hostname)) return [];
+  const placeholder = (v: string) => v.startsWith("change-me") || v.startsWith("dev-");
+  return [
+    ...(placeholder(cfg.authSecret) ? ["BETTER_AUTH_SECRET"] : []),
+    ...(placeholder(cfg.internalSecret) ? ["INTERNAL_SECRET"] : []),
+  ];
+}
+
 function resolveFromRoot(p: string): string {
   return isAbsolute(p) ? p : resolve(REPO_ROOT, p);
 }

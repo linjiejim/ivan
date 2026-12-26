@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ivan：选股策略回测与跟踪，自己部署</title>
+    <meta
+      name="description"
+      content="把选股想法变成规则，在 A 股和港股的历史数据上回测，上线后每个交易日收盘再跑一遍。开源，自己部署。"
+    />
+    <meta name="theme-color" content="#f4f1e9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#100f0d" media="(prefers-color-scheme: dark)" />
+    <link rel="canonical" href="https://ivan.linjiejim.com/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://ivan.linjiejim.com/" />
+    <link rel="alternate" hreflang="en" href="https://ivan.linjiejim.com/en/" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ivan.linjiejim.com/" />
+    <meta property="og:title" content="Ivan：选股策略回测与跟踪，自己部署" />
+    <meta
+      property="og:description"
+      content="把选股想法变成规则，在 A 股和港股的历史数据上回测，上线后每个交易日收盘再跑一遍。开源，自己部署。"
+    />
+    <meta property="og:image" content="https://ivan.linjiejim.com/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" href="ink.webp" as="image" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <img class="hero-art" src="ink.webp" alt="" width="1536" height="1024" />
+      <div class="wrap">
+        <div class="top">
+          <a class="brand" href="./"
+            ><svg viewBox="0 0 40 22" fill="none" aria-hidden="true">
+              <path d="M.5 12.4 18 11.75v1.3z" fill="currentColor" />
+              <g
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M18 1.5v19" />
+                <path d="M18 12.4h3.5c6.9 0 6.9-5.4 13.8-5.4h3.2" />
+              </g></svg
+            >Ivan</a
+          >
+          <nav aria-label="主导航">
+            <a href="https://github.com/linjiejim/ivan">GitHub</a>
+            <a href="en/" hreflang="en" lang="en">English</a>
+          </nav>
+        </div>
+        <div class="hero-copy">
+          <h1>先让历史检验，<br />再交给时间。</h1>
+          <p class="lede">
+            用大白话说出选股思路，AI
+            写成规则，引擎在历史数据上回测。上线后，每个交易日收盘再跑一遍，和回测画在同一条曲线上。支持
+            A 股和港股，开源，自己部署。
+          </p>
+          <div class="actions">
+            <a class="btn primary" href="#start">自己部署</a>
+            <a class="btn" href="https://www.bilibili.com/video/BV1bySJzmErj">看 44 秒介绍</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section>
+        <div class="wrap">
+          <h2><span>回测好看，</span><span>不等于上线以后还好看</span></h2>
+          <p class="intro">
+            所以 Ivan
+            把两件事放在一起看：规则在过去表现怎样，以及从上线那天起，在真实行情里又怎样。是规律，还是对历史的过度拟合，时间会给出答案。
+          </p>
+          <figure class="shot">
+            <picture>
+              <source
+                srcset="screens/run-dark-phone.webp"
+                media="(max-width: 40rem) and (prefers-color-scheme: dark)"
+                width="716"
+                height="912"
+              />
+              <source
+                srcset="screens/run-light-phone.webp"
+                media="(max-width: 40rem)"
+                width="716"
+                height="912"
+              />
+              <source srcset="screens/run-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img
+                src="screens/run-light.webp"
+                alt="跟踪页：左边是回测的净值曲线，竖线标出上线那天，右边是上线后的跟踪曲线，下面一条灰线是基准"
+                width="2208"
+                height="880"
+                loading="lazy"
+              />
+            </picture>
+            <figcaption>
+              产品里的真实界面，模拟盘，不是实盘。样本只有 438
+              只股票，按现在的市值挑出来的，收益会偏高，只用来说明界面。
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>从一句话到每天跟踪</h2>
+          <ol class="steps">
+            <li>
+              <h3>说出想法</h3>
+              <p>
+                比如「估值低、股息高的大公司，每月换一次」。AI 写成一张策略卡片，你确认了才生效。
+              </p>
+            </li>
+            <li>
+              <h3>回测</h3>
+              <p>引擎在历史数据上逐日模拟买卖，算上滑点、手续费、涨跌停和停牌。</p>
+            </li>
+            <li>
+              <h3>先听坏消息</h3>
+              <p>样本外变差、收益集中在几只股票、交易太少、参数一动就散架，都会主动告诉你。</p>
+            </li>
+            <li>
+              <h3>上线跟踪</h3>
+              <p>模拟盘每晚按同样的规则跑一遍，给出明天的计划，也告诉你有没有偏离回测。</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>数字凭什么可信</h2>
+          <dl class="rules">
+            <div>
+              <dt>模型不碰数字</dt>
+              <dd>
+                AI
+                只负责翻译想法和解释结果。界面上的每个数字都由引擎算出来，对话里的数字也会逐个核对出处。
+              </dd>
+            </div>
+            <div>
+              <dt>只回测规则</dt>
+              <dd>
+                让模型站在过去挑股票，等于让它偷看答案，因为训练数据里已经有未来。能写成规则的想法才能测。
+              </dd>
+            </div>
+            <div>
+              <dt>只用当时看得到的数据</dt>
+              <dd>财报从公告那天起才算数，A 股的股票池里留着已经退市的公司。</dd>
+            </div>
+            <div>
+              <dt>写下的不能改</dt>
+              <dd>每次上线、每晚的计划都记进只追加的账本，随时能回看那天看到的是什么。</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="start">
+        <div class="wrap">
+          <h2>在自己电脑上跑起来</h2>
+          <p class="intro">
+            没有在线版。数据、账号和密钥都在你自己手里。先回填 300 只股票试试，觉得有用再补全量。
+          </p>
+          <div class="start">
+            <div class="code">
+              <button class="copy" type="button" hidden data-done="已复制" data-failed="复制失败">
+                复制命令
+              </button>
+              <pre tabindex="0"><code>git clone https://github.com/linjiejim/ivan.git
+cd ivan
+pnpm install
+pnpm build
+pnpm init-env    <span class="c"># 生成配置和随机密钥，再填上模型的 key</span>
+pnpm ivan backfill --market A --top 300 --since 2016-01-01    <span class="c"># 先试 300 只，约 20 分钟；被限流时会自动等</span>
+pnpm start       <span class="c"># 打开 http://localhost:18905，第一个注册的是管理员</span></code></pre>
+            </div>
+            <dl class="needs">
+              <div>
+                <dt>系统</dt>
+                <dd>macOS 或 Linux</dd>
+              </div>
+              <div>
+                <dt>软件</dt>
+                <dd>Node 22.12 以上，pnpm 10</dd>
+              </div>
+              <div>
+                <dt>磁盘</dt>
+                <dd>试用 2 GB，全量 15 GB 以上</dd>
+              </div>
+              <div>
+                <dt>模型 key</dt>
+                <dd>DeepSeek、OpenAI 兼容服务或 Anthropic。不填也能回测，只是不能对话</dd>
+              </div>
+            </dl>
+          </div>
+          <p class="after">
+            想每天自动更新、长期跟踪，就放到一台一直开着的 Linux 服务器上，2 核 4 GB 内存够用。
+          </p>
+          <div class="actions">
+            <a class="btn primary" href="https://github.com/linjiejim/ivan#自部署">看完整步骤</a>
+            <a class="btn" href="https://github.com/linjiejim/ivan/blob/main/DEPLOY.md"
+              >部署到服务器</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>原来的内测站已于 2026 年 12 月 27 日关闭，不再接受注册和登录。</p>
+        <p>
+          仅供研究，不构成投资建议。行情和财报来自第三方的非官方接口，可能有误差、延迟和缺漏。Ivan
+          不接券商，不会替你下单。
+        </p>
+        <nav aria-label="页脚">
+          <a href="https://github.com/linjiejim/ivan">GitHub</a>
+          <a href="https://github.com/linjiejim/ivan/blob/main/LICENSE">MIT 许可证</a>
+          <a href="https://jimlin.me">作者 Jim Lin</a>
+        </nav>
+      </div>
+    </footer>
+    <script src="main.js" defer></script>
+  </body>
+</html>

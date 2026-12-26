@@ -1,4 +1,4 @@
-# 持续集成 + 部署演示站（自己部署见 DEPLOY.md）。
+# 持续集成 + 推送即部署（可选，见 DEPLOY.md「推送即部署」）。介绍页的发布在 site.yml。
 #   - PR：只跑检查（lint / format / typecheck / test / build）
 #   - push main：检查通过后 SSH 到服务器，等 worker 空闲 → 拉代码 → 锁文件变了才重装 → 构建前端 → 重启 → 健康检查
 # 部署只在配了仓库变量 DEPLOY_ENVIRONMENT（environment 名）的仓库运行，fork 里默认不会触发。
